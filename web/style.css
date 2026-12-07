@@ -947,6 +947,7 @@ input[readonly] { opacity: 0.65; }
 }
 .card-val.ok-txt { color: var(--ok); }
 .card-val.err-txt { color: var(--danger); }
+.card-val.muted-txt { color: var(--muted); }
 .card-meta {
   color: var(--muted);
   font-size: 0.75rem;

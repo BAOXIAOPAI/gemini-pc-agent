@@ -453,6 +453,19 @@ def memory_info() -> dict[str, Any]:
     }
 
 
+def _is_macos_internal_mount(mount: str) -> bool:
+    """Return True for macOS internal APFS system volumes that should not surface as user disks.
+
+    macOS mounts synthetic APFS volumes under /System/Volumes (VM, Preboot, Update,
+    xarts, iSCPreboot, Hardware) plus the hidden /Volumes/Recovery. These share the
+    container with "/" and only add noise to the Dashboard disk card.
+    """
+    m = mount.rstrip("/") or "/"
+    if m.startswith("/System/Volumes/"):
+        return True
+    return m in ("/Volumes/Recovery", "/System/Volumes")
+
+
 def disk_info() -> dict[str, dict[str, Any]]:
     """Return disk usage stats keyed by drive letter (Windows) or mount point (Linux)."""
     disks: dict[str, dict[str, Any]] = {}
@@ -477,7 +490,8 @@ def disk_info() -> dict[str, dict[str, Any]]:
             proc = subprocess.run([find_binary("mount") or "/sbin/mount"], capture_output=True, text=True, timeout=5)
             if proc.returncode == 0:
                 mounts.extend(m.group(1) for m in re.finditer(r"^.+? on (.+) \(([^,\s)]+)[^\n]*\)$", proc.stdout, re.MULTILINE)
-                              if m.group(2) not in ("devfs", "autofs", "fdesc", "procfs"))
+                              if m.group(2) not in ("devfs", "autofs", "fdesc", "procfs")
+                              and not _is_macos_internal_mount(m.group(1)))
         except (OSError, subprocess.SubprocessError):
             try:
                 mounts.extend(str(p) for p in Path("/Volumes").iterdir() if p.is_dir())

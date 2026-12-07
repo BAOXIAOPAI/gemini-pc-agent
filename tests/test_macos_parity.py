@@ -101,6 +101,32 @@ class MacOSParityTests(unittest.TestCase):
             self.assertEqual(set(disks), {"/", "/Volumes/External Drive"})
             self.assertEqual(disks["/"]["used_pct"], 60)
 
+    def test_disks_exclude_macos_internal_apfs_volumes(self):
+        mounts = (
+            '/dev/disk1 on / (apfs, local)\n'
+            '/dev/disk1 on /System/Volumes/VM (apfs, local)\n'
+            '/dev/disk1 on /System/Volumes/Preboot (apfs, local)\n'
+            '/dev/disk1 on /System/Volumes/Update (apfs, local)\n'
+            '/dev/disk3 on /System/Volumes/xarts (apfs, local)\n'
+            '/dev/disk1 on /Volumes/Recovery (apfs, local)\n'
+            '/dev/disk2 on /Volumes/External Drive (apfs, local)\n'
+        )
+        with mock.patch.object(subprocess, "run", return_value=result(mounts)), \
+             mock.patch.object(pos, "find_binary", return_value="/sbin/mount"), \
+             mock.patch.object(os.path, "exists", return_value=True), \
+             mock.patch.object(os, "stat", side_effect=lambda p: SimpleNamespace(st_dev=2 if str(p) == "/Volumes/External Drive" else 1)), \
+             mock.patch.object(shutil, "disk_usage", return_value=SimpleNamespace(total=10 * 1024**3, free=4 * 1024**3, used=6 * 1024**3)):
+            disks = pos.disk_info()
+        self.assertEqual(set(disks), {"/", "/Volumes/External Drive"})
+
+    def test_internal_mount_predicate(self):
+        for internal in ("/System/Volumes/VM", "/System/Volumes/Preboot", "/System/Volumes/Update",
+                         "/System/Volumes/xarts", "/System/Volumes/iSCPreboot", "/System/Volumes/Hardware",
+                         "/Volumes/Recovery", "/System/Volumes"):
+            self.assertTrue(pos._is_macos_internal_mount(internal), internal)
+        for user in ("/", "/Volumes/External Drive", "/Volumes/Macintosh HD"):
+            self.assertFalse(pos._is_macos_internal_mount(user), user)
+
     def test_windows_json_preserves_quotes_and_unicode(self):
         window = {"id": "42:1", "title": 'a\t\n" \\ 中文', "left": -100, "top": 10, "width": 800, "height": 600, "_pid": 42, "_index": 1}
         with mock.patch.object(pos, "_run_macos_script", return_value=result(json.dumps([window]))) as run:

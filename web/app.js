@@ -280,8 +280,14 @@
         ["Windows", !!caps.window_management],
         ["Browser", !!caps.browser],
       ].map(([lbl, ok]) => `${lbl}:${ok ? "on" : "off"}`).join(" · ");
+      const osLabel = node.os_label || node.platform || "—";
+      const dispSrv = node.display_server || "—";
+      // On macOS the display server is the OS itself, so avoid "macOS / macos" duplication.
+      const platText = dispSrv && dispSrv !== "—" && dispSrv.toLowerCase() !== String(osLabel).toLowerCase()
+        ? `${osLabel} / ${dispSrv}`
+        : osLabel;
       $("nodeMetaBar").textContent =
-        `Node: ${node.name || "—"} (${node.os_label || node.platform || "—"} / ${node.display_server || "—"})` +
+        `Node: ${node.name || "—"} (${platText})` +
         ` · v${node.version || "—"} · Jobs: ${node.active_jobs ?? 0} · ${backendLabel} · ${capItems}`;
     }
 
@@ -328,9 +334,12 @@
     $("statWatchdogMeta").textContent = `PID ${(data.state && data.state.watchdog_pid) || "—"} · beat ${age}`;
     if ($("statWdPill")) $("statWdPill").textContent = data.watchdog_alive ? "Healthy" : "Check";
 
-    $("statTunnel").textContent = data.config_summary.expose === "public" ? "Public" : "Private";
-    $("pubUrlText").textContent = data.public_url || "(none)";
-    if ($("statTunnelModePill")) $("statTunnelModePill").textContent = data.config_summary.mode;
+    const tunnelMode = data.config_summary.mode || "none";
+    const tunnelOff = tunnelMode === "none";
+    $("statTunnel").textContent = tunnelOff ? "Off" : (data.config_summary.expose === "public" ? "Public" : "Private");
+    $("statTunnel").className = "card-val " + (tunnelOff ? "muted-txt" : "");
+    $("pubUrlText").textContent = tunnelOff ? "(tunnel disabled)" : (data.public_url || "(none)");
+    if ($("statTunnelModePill")) $("statTunnelModePill").textContent = tunnelMode;
 
     const sc = data.config_summary.access_scope || { mode: "full" };
     const modeMap = { full: "Full", project: "Project", app: "Apps", combined: "Scoped" };

@@ -355,6 +355,18 @@ async def run_phase0_checks() -> int:
                 from platform_os import gui_env
                 gui_env_filtered = gui_env()
                 check("AC7: gui_env also filters GEMINI_AGENT_TOKEN", "GEMINI_AGENT_TOKEN" not in gui_env_filtered)
+                import watchdog
+                with mock.patch.object(pos, "IS_WINDOWS", False), \
+                     mock.patch("builtins.open", mock.mock_open()), \
+                     mock.patch.object(watchdog, "log"), \
+                     mock.patch.object(watchdog.subprocess, "Popen") as spawn:
+                    watchdog.spawn_server(8767)
+                    server_env = spawn.call_args.kwargs["env"]
+                    check("AC7: MCP server explicitly receives auth token", server_env.get("GEMINI_AGENT_TOKEN") == "test_token_12345")
+                    check("AC7: MCP server filters unrelated env", "TEST_CUSTOM_VAR" not in server_env)
+                    spawn.reset_mock()
+                    watchdog.spawn_admin(8768)
+                    check("AC7: Admin does not inherit MCP token", "GEMINI_AGENT_TOKEN" not in spawn.call_args.kwargs["env"])
             finally:
                 os.environ.pop("GEMINI_AGENT_TOKEN", None)
                 os.environ.pop("TEST_CUSTOM_VAR", None)

@@ -458,6 +458,8 @@ def spawn_server(port: int) -> subprocess.Popen:
     kwargs = pos.subprocess_popen_kwargs(detached=True, no_window=True)
     if not pos.IS_WINDOWS:
         kwargs["env"] = pos.gui_env()
+        # Only the trusted MCP server receives the authentication secret.
+        kwargs["env"]["GEMINI_AGENT_TOKEN"] = os.environ.get("GEMINI_AGENT_TOKEN", "")
     return subprocess.Popen(
         [python, str(BASE / "server.py"), str(port)],
         cwd=str(BASE),

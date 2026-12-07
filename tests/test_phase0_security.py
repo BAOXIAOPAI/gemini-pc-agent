@@ -164,7 +164,9 @@ async def run_phase0_checks() -> int:
     prod_before = _snapshot_production_state()
 
     with tempfile.TemporaryDirectory() as td:
-        tdp = Path(td)
+        # macOS /var -> /private/var is an OS alias. Use canonical fixture
+        # paths so this test exercises confinement, not the symlink guard.
+        tdp = Path(td).resolve()
         with _isolated_runtime_env(tdp) as env:
             fake_mcp_token = env["config"].parent / "secret-token.txt"
             fake_admin_token = env["config"].parent / "admin-token.txt"
@@ -310,9 +312,9 @@ async def run_phase0_checks() -> int:
             import shutil
             vault_outside = None
             candidates = [
-                Path.home(),
+                Path.home().resolve(),
                 Path(__file__).resolve().parent.parent,  # repository root
-                Path(tempfile.gettempdir()),
+                Path(tempfile.gettempdir()).resolve(),
             ]
             for candidate in candidates:
                 probe = candidate / f".phase0_vault_outside_{os.getpid()}"

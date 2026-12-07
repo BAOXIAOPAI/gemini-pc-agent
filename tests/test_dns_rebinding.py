@@ -20,6 +20,8 @@ import socket
 import threading
 import time
 from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 import sys
 
@@ -197,17 +199,56 @@ def _proxy_tests():
                 except OSError:
                     pass
 
-    # DNS-014: HTTP client through proxy -> public destination enforced (allowed)
-    r = raw_proxy_request("GET", "http://example.com/")
-    ok = r is not None and not r.startswith(b"CONNECTION-FAILED") and not r.startswith(b"HTTP/1.1 403")
-    check("DNS-014: HTTP client through proxy (public allowed)", ok, r.decode("utf-8","replace") if r else "None")
+    # DNS-014: real local HTTP relay, controlled DNS and pinned-IP dialing.
+    # Never depend on internet DNS (VPNs can return synthetic 198.18/15 IPs),
+    # and do not accept a proxy 502 as proof that a public request succeeded.
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"OK")
+
+        def log_message(self, *_args):
+            pass
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    thread.start()
+    original_connect = socket.create_connection
+    original_resolve = socket.getaddrinfo
+    dialed = []
+
+    def resolve(host, dest_port, *args, **kwargs):
+        if host == "example.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", dest_port))]
+        return original_resolve(host, dest_port, *args, **kwargs)
+
+    def dial(address, *args, **kwargs):
+        if address[0] == "93.184.216.34":
+            dialed.append(address)
+            return original_connect(upstream.server_address, *args, **kwargs)
+        return original_connect(address, *args, **kwargs)
+
+    try:
+        with mock.patch.object(socket, "getaddrinfo", side_effect=resolve), mock.patch.object(socket, "create_connection", side_effect=dial):
+            r = raw_proxy_request("GET", "http://example.com/")
+        ok = r is not None and b" 200 " in r and dialed == [("93.184.216.34", 80)]
+        check("DNS-014: HTTP client through proxy (public allowed)", ok, r.decode("utf-8", "replace") if r else "None")
+    finally:
+        upstream.shutdown()
+        upstream.server_close()
+        thread.join(timeout=3)
 
     # DNS-018b / DNS-002b: IP literal private via proxy -> BLOCK
     r = raw_proxy_request("GET", "http://10.0.0.1/")
     check("DNS-018b: Private IP literal via proxy blocked", r is not None and r.startswith(b"HTTP/1.1 403"), r.decode("utf-8","replace") if r else "None")
 
-    # DNS-002c: Hostname -> private via proxy -> BLOCK (uses nip.io: 127.0.0.1)
-    r = raw_proxy_request("GET", "http://127-0-0-1.nip.io/")
+    # DNS-002c: Hostname -> private via proxy -> BLOCK, without external DNS.
+    with mock.patch.object(socket, "getaddrinfo", side_effect=lambda host, dest_port, *a, **kw:
+                           [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", dest_port))]
+                           if host == "rebound.example.test" else original_resolve(host, dest_port, *a, **kw)):
+        r = raw_proxy_request("GET", "http://rebound.example.test/")
     check("DNS-002c: Rebound hostname via proxy blocked", r is not None and r.startswith(b"HTTP/1.1 403"), r.decode("utf-8","replace") if r else "None")
 
     # DNS-016: Proxy unavailable -> FAIL-CLOSED (connection refused, no direct fallback)

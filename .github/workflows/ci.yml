@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
       - name: Checkout repository
@@ -49,8 +49,8 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then VENV_PY=".venv/Scripts/python.exe"; else VENV_PY=".venv/bin/python"; fi
           "$VENV_PY" release_gate.py
 
-      - name: Verify Linux scripts & POSIX guardrails
-        if: runner.os == 'Linux'
+      - name: Verify POSIX scripts & guardrails (including macOS Bash 3.2)
+        if: runner.os != 'Windows'
         run: |
           chmod +x *.sh
           for s in *.sh; do
@@ -90,6 +90,9 @@ jobs:
           for suite in \
             tests/test_release_gate.py \
             tests/test_platform_os.py \
+            tests/test_macos_parity.py \
+            tests/test_macos_tools.py \
+            tests/test_macos_operations.py \
             tests/test_tailscale_isolation.py \
             tests/test_process_supervisor.py \
             tests/test_file_writing_compat.py \

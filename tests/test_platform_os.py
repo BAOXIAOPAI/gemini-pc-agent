@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest import mock
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
@@ -43,7 +44,7 @@ def main() -> int:
     disp = pos.detect_display_env()
     check(
         "detect_display_env valid session_type",
-        disp.get("session_type") in ("windows", "wayland", "x11", "headless"),
+        disp.get("session_type") in ("windows", "macos", "wayland", "x11", "headless"),
         str(disp),
     )
     if pos.IS_LINUX and Path("/tmp/.X11-unix/X0").exists() and not os.environ.get("WAYLAND_DISPLAY"):
@@ -53,7 +54,7 @@ def main() -> int:
 
     # 3. default_shell & build_shell_argv
     sh_name = pos.default_shell()
-    check("default_shell valid", sh_name in ("powershell", "bash", "sh"), sh_name)
+    check("default_shell valid", sh_name in ("powershell", "bash", "sh", "zsh"), sh_name)
     argv, norm_sh = pos.build_shell_argv("echo hello_platform_os", sh_name)
     proc = subprocess.run(argv, capture_output=True, text=True, timeout=10, **pos.subprocess_popen_kwargs(no_window=True))
     check(
@@ -96,8 +97,14 @@ def main() -> int:
     check("list_processes returns entries", isinstance(procs, list) and len(procs) > 0, f"count={len(procs)}")
 
     # 7. list_windows & open_apps_summary
-    wins = pos.list_windows()
-    apps = pos.open_apps_summary(limit=20)
+    if pos.IS_MACOS:
+        # Unit tests must not request TCC permissions from the host desktop.
+        with mock.patch.object(pos, "_run_macos_script", return_value=subprocess.CompletedProcess([], 0, "[]", "")):
+            wins = pos.list_windows()
+            apps = pos.open_apps_summary(limit=20)
+    else:
+        wins = pos.list_windows()
+        apps = pos.open_apps_summary(limit=20)
     check("list_windows & open_apps_summary safe", isinstance(wins, list) and isinstance(apps, list), f"wins={len(wins)} apps={len(apps)}")
 
     # 8. autostart_status (read-only)

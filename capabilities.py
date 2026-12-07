@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import importlib.util
 import platform
-import shutil
 import socket
 from pathlib import Path
 from typing import Any, Callable
@@ -64,7 +63,7 @@ def detect_platform_capabilities(
     is_lin = pos.IS_LINUX if is_linux is None else bool(is_linux)
     is_mac = pos.IS_MACOS if is_macos is None else bool(is_macos)
     disp = pos.detect_display_env() if display_env is None else dict(display_env)
-    which = shutil.which if which_fn is None else which_fn
+    which = pos.find_binary if which_fn is None else which_fn
     has_mod = _default_has_module if has_module_fn is None else has_module_fn
 
     if is_win:
@@ -80,7 +79,7 @@ def detect_platform_capabilities(
         os_family = "other"
         os_label = platform.system() or "Unknown"
 
-    display_server = str(disp.get("session_type") or ("windows" if is_win else "headless")).lower()
+    display_server = "macos" if is_mac and not is_win and not is_lin else str(disp.get("session_type") or ("windows" if is_win else "headless")).lower()
     has_display = True if is_win else (display_server in ("x11", "wayland") or is_mac)
 
     uia = bool(is_win)
@@ -111,6 +110,9 @@ def detect_platform_capabilities(
     if is_win:
         screenshot = True
         screenshot_backend = "windows_gdi"
+    elif is_mac:
+        screenshot = bool(which("screencapture") or has_mod("PIL"))
+        screenshot_backend = "screencapture" if which("screencapture") else ("pillow" if has_mod("PIL") else "none")
     elif not has_display:
         screenshot = False
         screenshot_backend = "none"
@@ -137,12 +139,15 @@ def detect_platform_capabilities(
     if is_win:
         mouse_keyboard = True
     else:
-        mouse_keyboard = bool(display_server == "x11" and has_mod("pyautogui"))
+        mouse_keyboard = bool((is_mac or display_server == "x11") and has_mod("pyautogui"))
 
     # Window management
     if is_win:
         window_management = True
         window_backend = "win32"
+    elif is_mac:
+        window_management = bool(which("osascript"))
+        window_backend = "osascript" if window_management else "none"
     elif not has_display:
         window_management = False
         window_backend = "none"
@@ -175,6 +180,8 @@ def detect_platform_capabilities(
         auto_backend = autostart_backend
     elif is_win:
         auto_backend = "windows_startup"
+    elif is_mac:
+        auto_backend = "launchd"
     else:
         auto_backend = "systemd_user" if which("systemctl") else "xdg_autostart"
 

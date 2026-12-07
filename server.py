@@ -340,7 +340,7 @@ def _require_session() -> None:
 )
 async def run_command(
     command: str,
-    shell: Literal["", "powershell", "cmd", "bash", "sh"] = "",
+    shell: Literal["", "powershell", "cmd", "bash", "sh", "zsh"] = "",
     timeout: int = COMMAND_TIMEOUT_DEFAULT,
     cwd: str | None = None,
 ) -> str:
@@ -351,7 +351,7 @@ async def run_command(
 
     Args:
         command: The command line to run.
-        shell: Optional shell ("powershell"/"cmd" on Windows; "bash"/"sh" on Linux; empty = OS default).
+        shell: Optional shell ("powershell"/"cmd" on Windows; "bash"/"sh" on Linux; "zsh"/"bash"/"sh" on macOS; empty = OS default).
         timeout: Hard timeout in seconds before terminating the process tree (max 900).
         cwd: Optional working directory.
     """
@@ -474,6 +474,9 @@ def open_application(target: str, arguments: str = "") -> str:
     """
     _log("open_application", f"target={target!r} args={arguments!r}")
     try:
+        if pos.IS_MACOS:
+            ok, msg = pos.open_application(target, shlex.split(arguments) if arguments else None)
+            return msg if ok else f"ERROR: {msg}"
         if arguments:
             argv = [shutil.which(target) or target, *shlex.split(arguments, posix=not pos.IS_WINDOWS)]
             kw = pos.subprocess_popen_kwargs(detached=True, no_window=False)

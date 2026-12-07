@@ -249,6 +249,7 @@
     if (backend === "windows_startup") return "Windows Startup";
     if (backend === "systemd_user") return "systemd --user";
     if (backend === "xdg_autostart") return "XDG Autostart";
+    if (backend === "launchd") return "launchd (macOS login)";
     return backend || "OS Autostart";
   }
 
@@ -285,18 +286,27 @@
     }
 
     const isWin = (node.platform || "windows") === "windows";
+    const isMac = node.platform === "macos";
+    if ($("macosPermissionHint")) {
+      $("macosPermissionHint").classList.toggle("hidden", !isMac);
+    }
+    if (autoWrap && isMac) {
+      autoWrap.title = `Login autostart (${backendLabel}): changes apply next login; active services are not started, stopped or restarted`;
+    }
     if ($("tskCmd")) {
       $("tskCmd").placeholder = isWin ? "PowerShell command" : "Bash command";
     }
     if ($("scopeProjects")) {
       $("scopeProjects").placeholder = isWin
         ? "C:\\Projects\\WebApp\nC:\\Projects\\Notes"
-        : "/home/user/projects/webapp\n/home/user/notes";
+        : isMac ? "/Users/user/projects/webapp\n/Users/user/notes"
+          : "/home/user/projects/webapp\n/home/user/notes";
     }
     if ($("secAllowlist")) {
       $("secAllowlist").placeholder = isWin
         ? "C:\\Projects\\MyApp\nC:\\Users\\PC\\Documents"
-        : "/home/user/projects/myapp\n/home/user/documents";
+        : isMac ? "/Users/user/projects/myapp\n/Users/user/Documents"
+          : "/home/user/projects/myapp\n/home/user/documents";
     }
   }
 

@@ -227,21 +227,19 @@ def _prompt_meta(item: dict[str, Any], file_mtime: str | None) -> dict[str, Any]
 
 def _detect_runtime_environment() -> dict[str, Any]:
     disp = pos.detect_display_env()
-    sys_name = platform.system() or ("Windows" if pos.IS_WINDOWS else "Linux")
-    os_family = "windows" if pos.IS_WINDOWS else ("linux" if pos.IS_LINUX else ("macos" if pos.IS_MACOS else "other"))
+    sys_name = platform.system() or pos.os_label()
+    os_family = pos.os_family()
     c = cfg.load()
     sec = c.get("security", {}) or {}
     feat = c.get("features", {}) or {}
     scope = security.get_access_scope(c)
 
-    if pos.IS_WINDOWS:
-        default_shell = "powershell (cmd also supported)"
-    else:
-        default_shell = "bash (sh also supported)"
+    shell = pos.default_shell()
+    default_shell = f"{shell} (cmd also supported)" if pos.IS_WINDOWS else f"{shell} (sh also supported)"
 
     platform_notes = [
         f"Active execution host is {sys_name} ({platform.machine() or 'unknown'}); do not assume another OS.",
-        "This repository is cross-platform (Windows + Linux); keep runtime actions aligned with the active execution host.",
+        "This repository is cross-platform (Windows + Linux + macOS); keep runtime actions aligned with the active execution host.",
     ]
     if not pos.IS_WINDOWS:
         platform_notes.append(
@@ -249,7 +247,7 @@ def _detect_runtime_environment() -> dict[str, Any]:
         )
     if disp.get("session_type") == "headless":
         platform_notes.append(
-            "Active session is headless (no X11/Wayland/desktop display): GUI screenshot, mouse, keyboard, and window tools are unavailable."
+            "Active session is headless (no interactive desktop display): GUI screenshot, mouse, keyboard, and window tools are unavailable."
         )
 
     vault_raw = str(feat.get("obsidian_vault_dir", "") or "").strip()

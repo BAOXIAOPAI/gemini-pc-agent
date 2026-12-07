@@ -1,11 +1,23 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Gemini PC Agent - Start / Restart / Status / Stop (Linux)
+#  Gemini PC Agent - Start / Restart / Status / Stop (Linux / macOS)
 # =============================================================================
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
+
+OS_NAME="$(uname -s)"
+case "$OS_NAME" in
+  Darwin) DEFAULT_NODE_NAME="MacOSPCAgent" ;;
+  Linux) DEFAULT_NODE_NAME="LinuxPCAgent" ;;
+  *) DEFAULT_NODE_NAME="PCAgent" ;;
+esac
+
+TAILSCALE_BIN="$(command -v tailscale || true)"
+if [[ -z "$TAILSCALE_BIN" && "$OS_NAME" == "Darwin" && -x "/Applications/Tailscale.app/Contents/MacOS/Tailscale" ]]; then
+  TAILSCALE_BIN="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+fi
 
 VENV_PY="$ROOT/.venv/bin/python"
 if [[ ! -x "$VENV_PY" ]]; then
@@ -103,7 +115,11 @@ print("1" if c["tunnel"].get("force_overwrite", False) else "0")
   fi
 }
 
-mapfile -t CFG_LINES < <(read_cfg_defaults)
+# macOS ships Bash 3.2, which has no mapfile/readarray builtin.
+CFG_LINES=()
+while IFS= read -r line; do
+  CFG_LINES+=("$line")
+done < <(read_cfg_defaults)
 PORT="${PORT:-${CFG_LINES[0]:-8767}}"
 ADMIN_PORT="${ADMIN_PORT:-${CFG_LINES[1]:-8768}}"
 ADMIN_ENABLED="${ADMIN_ENABLED:-${CFG_LINES[2]:-1}}"
@@ -159,8 +175,8 @@ stop_processes() {
 stop_all() {
   stop_processes
 
-  if [[ -n "$VENV_PY" && -f "$ROOT/tailscale_manager.py" ]] && command -v tailscale >/dev/null 2>&1; then
-    "$VENV_PY" "$ROOT/tailscale_manager.py" --teardown --https-port "$HTTPS_PORT" --target-port "$PORT" >/dev/null 2>&1 || true
+  if [[ -n "$VENV_PY" && -f "$ROOT/tailscale_manager.py" ]] && [[ -n "$TAILSCALE_BIN" ]]; then
+    "$VENV_PY" "$ROOT/tailscale_manager.py" --ts-bin "$TAILSCALE_BIN" --teardown --https-port "$HTTPS_PORT" --target-port "$PORT" >/dev/null 2>&1 || true
   fi
 }
 
@@ -179,9 +195,9 @@ except Exception:
 }
 
 show_status() {
-  local node_name="LinuxPCAgent"
+  local node_name="$DEFAULT_NODE_NAME"
   if [[ -n "$VENV_PY" && -f "$ROOT/config.py" ]]; then
-    node_name="$("$VENV_PY" -c 'import config as cfg; print(cfg.get_node_name())' 2>/dev/null || echo "LinuxPCAgent")"
+    node_name="$("$VENV_PY" -c 'import config as cfg; print(cfg.get_node_name())' 2>/dev/null || printf '%s\n' "$DEFAULT_NODE_NAME")"
   fi
 
   local hb_info="MISSING / DEAD"
@@ -248,6 +264,9 @@ if p.scheme in ("http", "https") and p.hostname:
 
 copy_clipboard() {
   local text="$1"
+  if [[ "$OS_NAME" == "Darwin" ]] && command -v pbcopy >/dev/null 2>&1; then
+    printf '%s' "$text" | pbcopy 2>/dev/null && return 0
+  fi
   local disp="${DISPLAY:-}"
   local way="${WAYLAND_DISPLAY:-}"
   if [[ -z "$disp" && -z "$way" && -S "/tmp/.X11-unix/X0" ]]; then
@@ -287,8 +306,8 @@ if [[ "$MCP_MAJOR" != "1" ]]; then
   exit 1
 fi
 
-if [[ "$MODE" == "tailscale" ]] && command -v tailscale >/dev/null 2>&1; then
-  APPLY_ARGS=(--apply --https-port "$HTTPS_PORT" --target-port "$PORT" --expose "$EXPOSE")
+if [[ "$MODE" == "tailscale" ]] && [[ -n "$TAILSCALE_BIN" ]]; then
+  APPLY_ARGS=(--ts-bin "$TAILSCALE_BIN" --apply --https-port "$HTTPS_PORT" --target-port "$PORT" --expose "$EXPOSE")
   if [[ "$FORCE_OVERWRITE" == "1" ]]; then
     APPLY_ARGS+=(--force-overwrite)
   fi
@@ -349,8 +368,8 @@ if [[ "$ADMIN_ENABLED" == "1" ]]; then
 fi
 
 PUB_BASE=""
-if [[ "$MODE" == "tailscale" ]] && command -v tailscale >/dev/null 2>&1; then
-  PUB_BASE="$("$VENV_PY" "$ROOT/tailscale_manager.py" --public-url --https-port "$HTTPS_PORT" --target-port "$PORT" --expose "$EXPOSE" 2>/dev/null || true)"
+if [[ "$MODE" == "tailscale" ]] && [[ -n "$TAILSCALE_BIN" ]]; then
+  PUB_BASE="$("$VENV_PY" "$ROOT/tailscale_manager.py" --ts-bin "$TAILSCALE_BIN" --public-url --https-port "$HTTPS_PORT" --target-port "$PORT" --expose "$EXPOSE" 2>/dev/null || true)"
 elif [[ "$MODE" == "cloudflare" ]]; then
   for _ in $(seq 1 25); do
     for lf in "$ROOT/logs/tunnel.log" "$ROOT/logs/tunnel.err.log"; do

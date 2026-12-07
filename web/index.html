@@ -304,6 +304,7 @@
           </div>
         </div>
         <div id="nodeMetaBar" class="muted" style="font-size:0.8rem;margin-bottom:10px"></div>
+        <p id="macosPermissionHint" class="muted hidden">macOS GUI tools need Screen Recording and Accessibility permissions for the launching Terminal/Python in System Settings → Privacy &amp; Security. Automation access to System Events may also be requested. Reopen the launching app or restart the agent after granting access.</p>
 
         <div class="grid-4">
           <div class="kpi-card">
@@ -884,7 +885,7 @@
         <form id="settingsForm" class="panel-box form-grid">
           <fieldset>
             <legend>Server <span class="badge warn-bg">Restart Required</span></legend>
-            <label>Node Name (blank = OS default) <input name="server.name" type="text" placeholder="WindowsPCAgent / LinuxPCAgent"></label>
+            <label>Node Name (blank = OS default) <input name="server.name" type="text" placeholder="WindowsPCAgent / LinuxPCAgent / MacOSPCAgent"></label>
             <label>Host <input name="server.host" type="text"></label>
             <label>MCP Port <input name="server.port" type="number" min="1024" max="65535"></label>
             <label>Session Idle Timeout (sec) <input name="server.session_idle_timeout" type="number" min="60"></label>

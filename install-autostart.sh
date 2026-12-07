@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Gemini PC Agent - Non-Destructive Linux Autostart Installer (systemd / XDG)
+#  Gemini PC Agent - Non-Destructive Login Autostart Installer (Linux / macOS)
 # =============================================================================
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
+OS_NAME="$(uname -s)"
 
 VENV_PY="$ROOT/.venv/bin/python"
 if [[ ! -x "$VENV_PY" ]]; then
@@ -16,6 +17,17 @@ ACTION=""
 ENABLE_LINGER=0
 
 usage() {
+  if [[ "$OS_NAME" == "Darwin" ]]; then
+    printf '%s\n' \
+      'Usage: ./install-autostart.sh [--enable | --disable | --status]' \
+      '' \
+      'macOS: manages a per-user launchd LaunchAgent for future logins.' \
+      '  --enable    Install login autostart (no active service is started/restarted)' \
+      '  --disable   Remove login autostart (does not stop active services or delete data)' \
+      '  --status    Show read-only autostart status (backend, path, enabled)' \
+      '  -h, --help  Show this help message'
+    return
+  fi
   cat <<'EOF'
 Usage: ./install-autostart.sh [--enable | --disable | --status] [--linger]
 
@@ -58,6 +70,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Reject Linux-only options before any autostart mutation on macOS.
+if [[ "$OS_NAME" == "Darwin" && "$ENABLE_LINGER" -eq 1 ]]; then
+  echo "ERROR: --linger is Linux-only; macOS uses per-user launchd login autostart." >&2
+  exit 1
+fi
+
 if [[ -z "$ACTION" && "$ENABLE_LINGER" -eq 0 ]]; then
   ACTION="status"
 fi
@@ -77,6 +95,8 @@ print(json.dumps(st, indent=2))
 ' "$ROOT"
 }
 
+# platform_os owns backend selection and plist generation via build_macos_launchd_plist.
+# Only install/remove the login entry here: never bootstrap, unload, stop or restart services.
 if [[ "$ACTION" == "enable" ]]; then
   "$VENV_PY" -c '
 import json, sys
@@ -86,7 +106,11 @@ res = pos.set_autostart(Path(sys.argv[1]), True)
 print(json.dumps(res, indent=2))
 sys.exit(0 if res.get("ok") else 1)
 ' "$ROOT"
-  echo "NOTE: User-level systemd linger is opt-in. Pass --linger if you want user services to start on boot before interactive login."
+  if [[ "$OS_NAME" == "Darwin" ]]; then
+    echo "NOTE: launchd login autostart is installed for future logins; active services are unchanged."
+  else
+    echo "NOTE: User-level systemd linger is opt-in. Pass --linger if you want user services to start on boot before interactive login."
+  fi
 elif [[ "$ACTION" == "disable" ]]; then
   "$VENV_PY" -c '
 import json, sys

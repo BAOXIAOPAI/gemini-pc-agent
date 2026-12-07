@@ -836,7 +836,7 @@ async def run_isolated_integration_checks() -> None:
 
             check("Isolated bootstrap returns rules", "Always verify before reporting." in boot["agent_rules"]["content"])
             check("Isolated bootstrap returns memory", "Phase8 verified memory note." in boot["memory_context"]["summary"])
-            expected_family = "windows" if pos.IS_WINDOWS else "linux"
+            expected_family = pos.os_family()
             check(
                 "Isolated bootstrap detects host OS & arch",
                 boot["runtime_environment"]["os_family"] == expected_family

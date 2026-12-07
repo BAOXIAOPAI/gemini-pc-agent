@@ -620,6 +620,28 @@ def _check_gui(*, caps_probe: Callable[[], dict[str, Any]]) -> list[dict[str, st
         checks.append(_make_check("GUI", "gui_backends", "WARN", detail))
     else:
         checks.append(_make_check("GUI", "gui_backends", "PASS", detail))
+
+    if caps.get("os_family") == "macos" or os_lbl.lower() == "macos":
+        # Presence checks only: never run screencapture/osascript or request TCC access.
+        native_tools = ("screencapture", "pbcopy", "pbpaste", "osascript", "caffeinate")
+        tool_paths = {name: pos.find_binary(name) for name in native_tools}
+        missing = [name for name, path in tool_paths.items() if not path]
+        tools_detail = "; ".join(f"{name}={path or 'missing'}" for name, path in tool_paths.items())
+        tools_detail += f"; tailscale={tsm._find_tailscale() or 'not installed (optional)'}"
+        tools_detail += f"; cloudflared={pos.find_binary('cloudflared') or 'not installed (optional)'}"
+        checks.append(_make_check("GUI", "macos_tools", "WARN" if missing else "PASS", tools_detail))
+        checks.append(
+            _make_check(
+                "GUI",
+                "macos_permissions",
+                "WARN",
+                "TCC permissions are not verified by this read-only check. In System Settings > Privacy & Security, "
+                "allow Screen Recording for screenshots and Accessibility for input/window control for the "
+                "launching Terminal/Python (including the Python used by a launchd LaunchAgent). "
+                "Automation access to System Events may also be needed. Reopen the launching app or restart "
+                "the agent after granting access; tool presence alone does not prove permission.",
+            )
+        )
     return checks
 
 

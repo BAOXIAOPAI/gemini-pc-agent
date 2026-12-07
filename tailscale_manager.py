@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import urllib.parse
@@ -564,7 +565,14 @@ def safe_teardown_tunnel(
 
 
 def _find_tailscale() -> str | None:
-    return pos.find_binary("tailscale", (r"C:\Program Files\Tailscale\tailscale.exe",))
+    hit = pos.find_binary("tailscale", (r"C:\Program Files\Tailscale\tailscale.exe",))
+    if hit:
+        return hit
+    if pos.IS_MACOS:
+        app_cli = Path("/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+        if app_cli.is_file() and os.access(app_cli, os.X_OK):
+            return str(app_cli)
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:

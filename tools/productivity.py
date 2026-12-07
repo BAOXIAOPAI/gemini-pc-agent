@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -110,12 +111,36 @@ def send_linux_notification(title: str, message: str) -> tuple[bool, str]:
     return False, (proc.stderr or proc.stdout or f"exit={proc.returncode}").strip()
 
 
+def send_macos_notification(title: str, message: str) -> tuple[bool, str]:
+    binary = shutil.which("osascript")
+    if not binary:
+        return False, "osascript is not available on macOS"
+    # Never interpolate notification text into AppleScript source. Even quotes,
+    # newlines, and leading dashes remain data in the run handler's argv.
+    script = """on run argv
+    display notification (item 2 of argv) with title (item 1 of argv)
+end run"""
+    try:
+        proc = subprocess.run(
+            [binary, "-e", script, "--", title[:120], message[:400]],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=pos.gui_env(),
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"macOS notification failed: {exc}"
+    if proc.returncode == 0:
+        return True, "macOS desktop notification sent"
+    return False, (proc.stderr or proc.stdout or f"exit={proc.returncode}").strip()
+
+
 def send_notification(title: str, message: str, channel: str = "auto") -> tuple[bool, str]:
     provider = channel.lower()
     if provider == "auto":
         provider = str(cfg.get("features.notifications.provider", "windows") or "windows").lower()
-        if provider == "none":
-            provider = "windows"
+        if provider in ("none", "auto"):
+            provider = "desktop"
 
     if provider == "ntfy":
         topic = str(cfg.get("features.notifications.topic", "") or "").strip()
@@ -131,9 +156,11 @@ def send_notification(title: str, message: str, channel: str = "auto") -> tuple[
         with urllib.request.urlopen(req, timeout=10) as resp:
             return resp.status < 300, f"ntfy status={resp.status}"
 
-    if provider in ("windows", "linux", "desktop"):
+    if provider in ("windows", "linux", "macos", "desktop"):
         if pos.IS_WINDOWS:
             return send_windows_toast(title, message)
+        if pos.IS_MACOS:
+            return send_macos_notification(title, message)
         return send_linux_notification(title, message)
 
     return False, f"Unsupported notification channel: {provider}"
@@ -144,9 +171,9 @@ def register(mcp) -> None:
     def notify_user(
         title: str,
         message: str,
-        channel: Literal["auto", "windows", "linux", "desktop", "ntfy"] = "auto",
+        channel: Literal["auto", "windows", "linux", "macos", "desktop", "ntfy"] = "auto",
     ) -> str:
-        """Send a desktop notification (Windows Toast, Linux notify-send, or ntfy) to alert the user."""
+        """Send a desktop notification (Windows Toast, macOS, Linux notify-send, or ntfy)."""
         security.audit_log("notify_user", f"channel={channel} title={title!r}")
         try:
             ok, detail = send_notification(title, message, channel=channel)
@@ -195,6 +222,21 @@ def register(mcp) -> None:
     @mcp.tool(annotations=RO, structured_output=False)
     def clipboard_image() -> Image:
         """Capture an image currently stored on the desktop clipboard so you can see it."""
+        if pos.IS_MACOS:
+            from PIL import ImageGrab
+
+            grabbed = ImageGrab.grabclipboard()
+            if grabbed is None or isinstance(grabbed, list):
+                raise RuntimeError("No bitmap image currently on the macOS clipboard.")
+            try:
+                # MCP receives PNG bytes, not a path to a file that might be
+                # deleted or overwritten before its response is serialized.
+                with io.BytesIO() as buffer:
+                    grabbed.save(buffer, format="PNG")
+                    return Image(data=buffer.getvalue(), format="png")
+            finally:
+                grabbed.close()
+
         SHOTS_DIR.mkdir(parents=True, exist_ok=True)
         out = SHOTS_DIR / f"clip_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
         if pos.IS_WINDOWS:

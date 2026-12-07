@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Gemini PC Agent - 1-Line Linux Installer / Updater
+#  Gemini PC Agent - 1-Line Linux / macOS Installer / Updater
 #
 #  Run directly from terminal:
 #      curl -fsSL https://raw.githubusercontent.com/AmajinXLab/gemini-pc-agent/main/install.sh | bash
@@ -17,8 +17,16 @@ TARGET_DIR="${GPA_DIR:-$HOME/gemini-pc-agent}"
 REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
 TAR_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/refs/heads/${BRANCH}.tar.gz"
 
-echo "=== Gemini PC Agent Installer (Linux) ==="
+OS_LABEL="Linux"
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  OS_LABEL="macOS"
+fi
+echo "=== Gemini PC Agent Installer ($OS_LABEL) ==="
 echo "Target directory: $TARGET_DIR (branch: $BRANCH)"
+if [[ "$OS_LABEL" == "macOS" ]]; then
+  echo "Requires Python 3.11+ (python.org or brew install python); no system Python changes are made."
+  echo "setup.sh checks native macOS tools and optional Tailscale/cloudflared, and explains GUI permissions."
+fi
 
 if [[ -d "$TARGET_DIR/.git" ]] && command -v git >/dev/null 2>&1; then
   echo "[1/2] Existing git repository found — pulling latest changes..."

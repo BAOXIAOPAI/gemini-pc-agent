@@ -1,8 +1,8 @@
-"""Cross-platform OS abstraction layer for Gemini PC Agent (Windows + Linux).
+"""Cross-platform OS abstraction layer for Gemini PC Agent (Windows + Linux + macOS).
 
 Centralizes OS-specific operations (metrics, processes, windows, shells,
-file permissions, and autostart) using Python stdlib + lightweight OS tools
-so the codebase runs cleanly on Windows 10/11 and Linux (X11/Wayland/Headless).
+file permissions, and autostart) using Python stdlib + lightweight OS tools.
+macOS desktop operations require a login session and the appropriate TCC permissions.
 """
 
 from __future__ import annotations
@@ -10,7 +10,9 @@ from __future__ import annotations
 import csv
 import ctypes
 import io
+import json
 import os
+import plistlib
 import re
 import shutil
 import signal
@@ -66,6 +68,7 @@ CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 _CPU_LOCK = threading.Lock()
 _LAST_WIN_CPU_TIMES: tuple[int, int, int] | None = None
 _LAST_LINUX_CPU_TIMES: tuple[int, int] | None = None
+_LAST_MACOS_CPU_TIMES: tuple[int, ...] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -149,9 +152,11 @@ def subprocess_popen_kwargs(*, detached: bool = False, no_window: bool = True) -
 
 
 def detect_display_env() -> dict[str, str]:
-    """Detect active desktop display environment (windows | wayland | x11 | headless)."""
+    """Detect desktop backend (not a guarantee of TCC permission or a logged-in user)."""
     if IS_WINDOWS:
         return {"session_type": "windows", "display": "", "wayland_display": ""}
+    if IS_MACOS:
+        return {"session_type": "macos", "display": "", "wayland_display": ""}
 
     wayland = os.environ.get("WAYLAND_DISPLAY", "").strip()
     display = os.environ.get("DISPLAY", "").strip()
@@ -184,7 +189,7 @@ def gui_env() -> dict[str, str]:
     """Return a safe environment for GUI applications with detected X11/Wayland vars."""
     # Start with filtered safe environment
     env = filter_subprocess_env()
-    if IS_WINDOWS:
+    if IS_WINDOWS or IS_MACOS:
         return env
     info = detect_display_env()
     if info["display"] and not env.get("DISPLAY"):
@@ -201,7 +206,7 @@ def gui_env() -> dict[str, str]:
 def ensure_display_env() -> dict[str, str]:
     """Populate DISPLAY / WAYLAND_DISPLAY / XAUTHORITY into os.environ on Linux if missing."""
     info = detect_display_env()
-    if IS_WINDOWS:
+    if IS_WINDOWS or IS_MACOS:
         return info
     if info["display"] and not os.environ.get("DISPLAY"):
         os.environ["DISPLAY"] = info["display"]
@@ -215,7 +220,7 @@ def ensure_display_env() -> dict[str, str]:
 
 
 def find_binary(name: str, windows_fallbacks: tuple[str, ...] = ()) -> str | None:
-    """Locate an executable in PATH or known Windows fallback locations."""
+    """Locate an executable in PATH or platform-specific standard locations."""
     hit = shutil.which(name)
     if hit:
         return hit
@@ -223,6 +228,13 @@ def find_binary(name: str, windows_fallbacks: tuple[str, ...] = ()) -> str | Non
         for fb in windows_fallbacks:
             if fb and Path(fb).exists():
                 return fb
+    if IS_MACOS and Path(name).name == name:
+        candidates = [f"{folder}/{name}" for folder in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")]
+        if name.lower() == "tailscale":
+            candidates.insert(0, "/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+        for candidate in candidates:
+            if Path(candidate).is_file() and os.access(candidate, os.X_OK):
+                return candidate
     return None
 
 
@@ -230,6 +242,8 @@ def default_shell() -> str:
     """Return default shell name for the current OS."""
     if IS_WINDOWS:
         return "powershell"
+    if IS_MACOS:
+        return "zsh"
     return "bash" if shutil.which("bash") else "sh"
 
 
@@ -240,6 +254,11 @@ def build_shell_argv(command: str, shell: str | None = None) -> tuple[list[str],
         if req == "cmd":
             return ["cmd.exe", "/c", command], "cmd"
         return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], "powershell"
+
+    if IS_MACOS:
+        chosen = req if req in ("zsh", "bash", "sh") else default_shell()
+        executable = find_binary(chosen) or f"/bin/{chosen}"
+        return [executable, "-c" if chosen == "sh" else "-lc", command], chosen
 
     if req == "sh":
         return ["/bin/sh", "-c", command], "sh"
@@ -305,9 +324,40 @@ def _ft_to_int(ft: _FILETIME) -> int:
     return (ft.dwHighDateTime << 32) | ft.dwLowDateTime
 
 
+def _macos_cpu_ticks() -> tuple[int, ...]:
+    """Read cumulative user/system/idle/nice ticks from Mach, without /proc."""
+    lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    lib.mach_host_self.restype = ctypes.c_uint32
+    lib.host_statistics.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    lib.mach_port_deallocate.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+    host = lib.mach_host_self()
+    ticks = (ctypes.c_uint32 * 4)()
+    count = ctypes.c_uint32(4)
+    try:
+        if lib.host_statistics(host, 3, ctypes.byref(ticks), ctypes.byref(count)) != 0:
+            raise OSError("Mach HOST_CPU_LOAD_INFO failed")
+        return tuple(ticks)
+    finally:
+        task = ctypes.c_uint32.in_dll(lib, "mach_task_self_").value
+        lib.mach_port_deallocate(task, host)
+
+
 def cpu_percent() -> float:
     """Return system-wide CPU usage percentage since the previous call."""
-    global _LAST_WIN_CPU_TIMES, _LAST_LINUX_CPU_TIMES
+    global _LAST_WIN_CPU_TIMES, _LAST_LINUX_CPU_TIMES, _LAST_MACOS_CPU_TIMES
+    if IS_MACOS:
+        with _CPU_LOCK:
+            try:
+                current = _macos_cpu_ticks()
+            except (OSError, AttributeError, ValueError):
+                return 0.0
+            previous = _LAST_MACOS_CPU_TIMES
+            _LAST_MACOS_CPU_TIMES = current
+            if previous is None:
+                return 0.0
+            delta = [(cur - old) % (2**32) for cur, old in zip(current, previous)]
+            total = sum(delta)
+            return round(max(0.0, min(100.0, 100 * (1 - delta[2] / total))), 1) if total else 0.0
 
     if IS_WINDOWS:
         with _CPU_LOCK:
@@ -359,6 +409,24 @@ def memory_info() -> dict[str, Any]:
             "ram_free_gb": round(mem.ullAvailPhys / 1024**3, 2),
         }
 
+    if IS_MACOS:
+        try:
+            env = {**filter_subprocess_env(), "LC_ALL": "C"}
+            total_proc = subprocess.run([find_binary("sysctl") or "/usr/sbin/sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=5, env=env, check=True)
+            total = int(total_proc.stdout.strip())
+            vm = subprocess.run([find_binary("vm_stat") or "/usr/bin/vm_stat"], capture_output=True, text=True, timeout=5, env=env, check=True)
+            page_match = re.search(r"page size of (\d+) bytes", vm.stdout)
+            if not page_match:
+                raise ValueError("vm_stat page size missing")
+            page_size = int(page_match.group(1))
+            pages = {key.strip(): int(value) for key, value in re.findall(r"^([^:\n]+):\s*(\d+)\.?", vm.stdout, re.MULTILINE)}
+            # Inactive and purgeable pages are reclaimable; do not double-count purgeable pages.
+            available = min(total, (pages.get("Pages free", 0) + pages.get("Pages inactive", 0) + pages.get("Pages speculative", 0)) * page_size)
+            return {"ram_pct": round(100 * (total - available) / total) if total else 0,
+                    "ram_total_gb": round(total / 1024**3, 2), "ram_free_gb": round(available / 1024**3, 2)}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {"ram_pct": 0, "ram_total_gb": 0.0, "ram_free_gb": 0.0}
+
     kb: dict[str, int] = {}
     try:
         for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
@@ -402,8 +470,21 @@ def disk_info() -> dict[str, dict[str, Any]]:
                     pass
         return disks
 
+    mounts = ["/", "/home", "/data"]
+    if IS_MACOS:
+        mounts = ["/"]
+        try:
+            proc = subprocess.run([find_binary("mount") or "/sbin/mount"], capture_output=True, text=True, timeout=5)
+            if proc.returncode == 0:
+                mounts.extend(m.group(1) for m in re.finditer(r"^.+? on (.+) \(([^,\s)]+)[^\n]*\)$", proc.stdout, re.MULTILINE)
+                              if m.group(2) not in ("devfs", "autofs", "fdesc", "procfs"))
+        except (OSError, subprocess.SubprocessError):
+            try:
+                mounts.extend(str(p) for p in Path("/Volumes").iterdir() if p.is_dir())
+            except OSError:
+                pass
     seen_devs: set[int] = set()
-    for mount in ("/", "/home", "/data"):
+    for mount in mounts:
         if os.path.exists(mount):
             try:
                 st = os.stat(mount)
@@ -571,9 +652,90 @@ def list_processes(name_filter: str = "", limit: int = 40) -> list[dict[str, Any
 # ---------------------------------------------------------------------------
 
 
+def _run_macos_script(script: str, *args: str, javascript: bool = False) -> subprocess.CompletedProcess:
+    """Pass all dynamic values as argv, never executable AppleScript/JXA source."""
+    command = [find_binary("osascript") or "/usr/bin/osascript"]
+    if javascript:
+        command.extend(["-l", "JavaScript"])
+    return subprocess.run([*command, "-e", script, "--", *map(str, args)], capture_output=True, text=True, timeout=15, env=gui_env())
+
+
+def _macos_window_action(window: dict[str, Any], action: str, *values: int) -> tuple[bool, str]:
+    # PID + index identify the window; verify its title again in case the window list changed.
+    script = '''on run argv
+        set processID to (item 1 of argv) as integer
+        set windowIndex to (item 2 of argv) as integer
+        set expectedTitle to item 3 of argv
+        set operation to item 4 of argv
+        tell application "System Events"
+            set p to first application process whose unix id is processID
+            tell p
+                set w to window windowIndex
+                if name of w is not expectedTitle then error "Window changed; retry the operation"
+                if operation is "focus" then
+                    set value of attribute "AXMinimized" of w to false
+                    set frontmost to true
+                    perform action "AXRaise" of w
+                else if operation is "close" then
+                    click (first button of w whose subrole is "AXCloseButton")
+                else if operation is "resize" then
+                    set position of w to {(item 5 of argv) as integer, (item 6 of argv) as integer}
+                    set size of w to {(item 7 of argv) as integer, (item 8 of argv) as integer}
+                else if operation is "minimize" then
+                    set value of attribute "AXMinimized" of w to true
+                else if operation is "maximize" then
+                    set value of attribute "AXMinimized" of w to false
+                    set value of attribute "AXFullScreen" of w to true
+                else if operation is "restore" then
+                    set value of attribute "AXMinimized" of w to false
+                    if exists attribute "AXFullScreen" of w then set value of attribute "AXFullScreen" of w to false
+                else
+                    error "Unsupported window operation"
+                end if
+            end tell
+        end tell
+    end run'''
+    try:
+        proc = _run_macos_script(script, window["_pid"], window["_index"], window["title"], action, *values)
+        if proc.returncode == 0:
+            return True, f"{action} {window['title']!r}"
+        return False, (proc.stderr or proc.stdout or "macOS window operation failed (check Accessibility permission)").strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"macOS window operation failed (check Accessibility permission): {exc}"
+
+
 def list_windows() -> list[dict[str, Any]]:
-    """Return visible top-level windows with geometry and titles."""
+    """Return top-level windows; macOS requires Accessibility permission."""
     wins: list[dict[str, Any]] = []
+    if IS_MACOS:
+        script = '''function run(argv) {
+            const se = Application('System Events');
+            const rows = [];
+            const processes = se.applicationProcesses.whose({backgroundOnly: false})();
+            processes.forEach(function(p) {
+                try {
+                    const pid = p.unixId();
+                    const windows = p.windows();
+                    windows.forEach(function(w, i) {
+                        try {
+                            const title = w.name() || '';
+                            const xy = w.position(), wh = w.size();
+                            if (title) rows.push({id: String(pid) + ':' + (i+1), title: title,
+                                left: xy[0], top: xy[1], width: wh[0], height: wh[1],
+                                _pid: pid, _index: i+1});
+                        } catch (e) {}
+                    });
+                } catch (e) {}
+            });
+            return JSON.stringify(rows);
+        }'''
+        try:
+            proc = _run_macos_script(script, javascript=True)
+            if proc.returncode == 0:
+                return json.loads(proc.stdout or "[]")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        return []
     if IS_WINDOWS:
         try:
             import pygetwindow as gw
@@ -668,6 +830,8 @@ def focus_window(title_filter: str) -> tuple[bool, str]:
     w = _find_window(title_filter)
     if not w:
         return False, f"No window matching {title_filter!r}"
+    if IS_MACOS:
+        return _macos_window_action(w, "focus")
     if IS_WINDOWS:
         obj = w["_obj"]
         try:
@@ -692,6 +856,8 @@ def close_window(title_filter: str) -> tuple[bool, str]:
     w = _find_window(title_filter)
     if not w:
         return False, f"No window matching {title_filter!r}"
+    if IS_MACOS:
+        return _macos_window_action(w, "close")
     if IS_WINDOWS:
         try:
             w["_obj"].close()
@@ -724,6 +890,8 @@ def resize_move_window(
     nw = w["width"] if width is None else int(width)
     nh = w["height"] if height is None else int(height)
 
+    if IS_MACOS:
+        return _macos_window_action(w, "resize", nx, ny, nw, nh)
     if IS_WINDOWS:
         obj = w["_obj"]
         try:
@@ -765,6 +933,11 @@ def set_window_state(title_filter: str, state: str) -> tuple[bool, str]:
         return False, f"No window matching {title_filter!r}"
     st = state.lower().strip()
 
+    if IS_MACOS:
+        if st not in ("minimize", "maximize", "restore"):
+            return False, f"Unsupported window state: {state!r}"
+        # AXFullScreen gives idempotent maximize/restore (apps must support native fullscreen).
+        return _macos_window_action(w, st)
     if IS_WINDOWS:
         obj = w["_obj"]
         try:
@@ -797,11 +970,32 @@ def set_window_state(title_filter: str, state: str) -> tuple[bool, str]:
     return False, (proc.stderr or proc.stdout or f"Failed to {st}").strip()
 
 
-def open_application(target: str) -> tuple[bool, str]:
+def open_application(target: str, arguments: list[str] | None = None) -> tuple[bool, str]:
     """Launch an application executable or open a file/URL safely without shell=True."""
     target = target.strip()
     if not target:
         return False, "Target cannot be empty"
+    if IS_MACOS:
+        args = list(arguments or [])
+        resolved = find_binary(target)
+        try:
+            if resolved:
+                subprocess.Popen([resolved, *args], env=gui_env(), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True, f"Launched {target}"
+            is_app = target.lower().endswith(".app") or (not Path(target).exists() and "/" not in target and ":" not in target)
+            command = [find_binary("open") or "/usr/bin/open"]
+            if is_app:
+                command.extend(["-a", target])
+                if args:
+                    command.extend(["--args", *args])
+            else:
+                if args:
+                    return False, "Arguments are supported only for executables or macOS applications"
+                command.extend(["--", target])
+            proc = subprocess.run(command, capture_output=True, text=True, timeout=10, env=gui_env())
+            return (True, f"Opened {target} via open") if proc.returncode == 0 else (False, (proc.stderr or proc.stdout or "open failed").strip())
+        except (OSError, subprocess.SubprocessError) as exc:
+            return False, str(exc)
     if IS_WINDOWS:
         resolved = shutil.which(target)
         if resolved:
@@ -824,6 +1018,16 @@ def open_application(target: str) -> tuple[bool, str]:
 
 def active_window_title() -> str:
     """Return the title of the currently focused desktop window, or empty string."""
+    if IS_MACOS:
+        try:
+            proc = _run_macos_script('''tell application "System Events"
+                set p to first application process whose frontmost is true
+                if (count windows of p) is 0 then return ""
+                return name of front window of p
+            end tell''')
+            return proc.stdout.strip() if proc.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
     if IS_WINDOWS:
         try:
             import pygetwindow as gw
@@ -864,8 +1068,39 @@ def active_window_title() -> str:
     return ""
 
 
+def _macos_monitor_rects() -> list[tuple[int, int, int, int]]:
+    """Quartz bounds use logical desktop coordinates (including negative origins)."""
+    class Point(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+    class Size(ctypes.Structure):
+        _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
+
+    class Rect(ctypes.Structure):
+        _fields_ = [("origin", Point), ("size", Size)]
+
+    quartz = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    quartz.CGGetActiveDisplayList.argtypes = [ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]
+    quartz.CGDisplayBounds.argtypes = [ctypes.c_uint32]
+    quartz.CGDisplayBounds.restype = Rect
+    displays = (ctypes.c_uint32 * 32)()
+    count = ctypes.c_uint32()
+    if quartz.CGGetActiveDisplayList(32, displays, ctypes.byref(count)) != 0:
+        return []
+    rects = []
+    for display in displays[:count.value]:
+        r = quartz.CGDisplayBounds(display)
+        rects.append((int(r.origin.x), int(r.origin.y), int(r.origin.x + r.size.width), int(r.origin.y + r.size.height)))
+    return rects
+
+
 def list_monitors() -> list[tuple[int, int, int, int]]:
     """Return list of (left, top, right, bottom) rectangles for connected monitors."""
+    if IS_MACOS:
+        try:
+            return _macos_monitor_rects()
+        except (OSError, AttributeError):
+            return []
     if IS_WINDOWS:
         from ctypes import wintypes
 
@@ -919,6 +1154,32 @@ def take_screenshot_pil(*, bbox: tuple[int, int, int, int] | None = None, all_sc
 
     if IS_WINDOWS:
         return ImageGrab.grab(bbox=bbox, all_screens=all_screens)
+    if IS_MACOS:
+        capture = find_binary("screencapture")
+        if not capture:
+            return ImageGrab.grab(bbox=bbox)
+        region = bbox
+        if all_screens and region is None:
+            monitors = list_monitors()
+            if not monitors:
+                raise RuntimeError("No active macOS displays available")
+            region = (min(m[0] for m in monitors), min(m[1] for m in monitors), max(m[2] for m in monitors), max(m[3] for m in monitors))
+        with tempfile.TemporaryDirectory(prefix="gpa-screenshot-") as td:
+            output = Path(td) / "screen.png"
+            command = [capture, "-x", "-t", "png"]
+            if region is not None:
+                x, y, right, bottom = map(int, region)
+                if right <= x or bottom <= y:
+                    raise ValueError("Screenshot bbox must have positive width and height")
+                command.extend(["-R", f"{x},{y},{right-x},{bottom-y}"])
+            else:
+                command.append("-m")
+            command.append(str(output))
+            proc = subprocess.run(command, capture_output=True, text=True, timeout=15, env=gui_env())
+            if proc.returncode != 0 or not output.is_file():
+                raise RuntimeError("macOS screenshot failed; grant Screen Recording permission to the host terminal/Python in System Settings. " + (proc.stderr or "").strip())
+            with PILImage.open(output) as image:
+                return image.copy()
 
     info = ensure_display_env()
     if info["session_type"] == "headless":
@@ -987,6 +1248,35 @@ def take_screenshot_pil(*, bbox: tuple[int, int, int, int] | None = None, all_sc
 def _windows_autostart_path() -> Path:
     appdata = os.environ.get("APPDATA", "") or str(Path.home() / "AppData" / "Roaming")
     return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Gemini PC Agent.lnk"
+
+
+def _macos_launchd_path() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / "com.gemini-pc-agent.watchdog.plist"
+
+
+def build_macos_launchd_plist(base_dir: Path, python_exe: Path | None = None) -> str:
+    """Build a per-user login agent. Dynamic paths are argv, not shell source.
+
+    Installation/removal only affects the next login: never bootstrap, bootout,
+    unload, kickstart, or stop an existing watchdog from an autostart toggle.
+    """
+    base = Path(base_dir).resolve()
+    python = Path(python_exe) if python_exe is not None else venv_python(base)
+    data = {
+        "Label": "com.gemini-pc-agent.watchdog",
+        "ProgramArguments": ["/bin/sh", "-c", '"$1" "$2" --sync-runtime && exec "$1" "$2"',
+                             "gemini-pc-agent", str(python), str(base / "watchdog.py")],
+        "WorkingDirectory": str(base),
+        "RunAtLoad": True,
+        "KeepAlive": {"SuccessfulExit": False},
+        "ThrottleInterval": 10,
+        "LimitLoadToSessionType": "Aqua",
+        "ProcessType": "Background",
+        "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+        "StandardOutPath": str(base / "logs" / "launchd-watchdog.log"),
+        "StandardErrorPath": str(base / "logs" / "launchd-watchdog-error.log"),
+    }
+    return plistlib.dumps(data, fmt=plistlib.FMT_XML, sort_keys=False).decode("utf-8")
 
 
 def _linux_has_systemd_user() -> bool:
@@ -1104,6 +1394,20 @@ def autostart_status(base_dir: Path) -> dict[str, Any]:
     if IS_WINDOWS:
         p = _windows_autostart_path()
         return {"enabled": p.exists(), "path": str(p), "backend": "windows_startup"}
+    if IS_MACOS:
+        path = _macos_launchd_path()
+        enabled = False
+        error = ""
+        if path.exists():
+            try:
+                data = plistlib.loads(path.read_bytes())
+                if not isinstance(data, dict):
+                    raise ValueError("LaunchAgent must be a plist dictionary")
+                enabled = data.get("Label") == "com.gemini-pc-agent.watchdog" and not data.get("Disabled", False)
+            except (OSError, ValueError, plistlib.InvalidFileException) as exc:
+                error = f"Invalid LaunchAgent: {exc}"
+        return {"enabled": enabled, "path": str(path), "backend": "launchd", "error": error,
+                "note": "Login autostart; changes take effect next login. Running services are untouched."}
 
     unit = _linux_systemd_unit_path()
     wants = Path.home() / ".config" / "systemd" / "user" / "default.target.wants" / "gemini-pc-agent.service"
@@ -1133,6 +1437,18 @@ def autostart_status(base_dir: Path) -> dict[str, Any]:
 def set_autostart(base_dir: Path, enabled: bool) -> dict[str, Any]:
     """Enable or disable OS login autostart cleanly without stopping active services."""
     base = Path(base_dir).resolve()
+    if IS_MACOS:
+        path = _macos_launchd_path()
+        try:
+            if enabled:
+                (base / "logs").mkdir(parents=True, exist_ok=True)
+                _atomic_write_utf8(path, build_macos_launchd_plist(base))
+            else:
+                path.unlink(missing_ok=True)
+        except OSError as exc:
+            return {**autostart_status(base), "ok": False, "error": str(exc)}
+        status = autostart_status(base)
+        return {**status, "ok": status["enabled"] == enabled}
     if IS_WINDOWS:
         script = str(base / "install-autostart.ps1")
         flag = "-Install" if enabled else "-Uninstall"
@@ -1216,7 +1532,14 @@ def default_path_denylist() -> list[str]:
             "admin-totp.txt",
             "WSA-Data",
         ]
-    return [
+    macos_paths = [
+        "/System", "/Library/Keychains", str(Path.home() / "Library" / "Keychains"),
+        "/private/etc/shadow", "/private/etc/master.passwd", "/etc/master.passwd",
+        "/private/etc/sudoers", "/private/etc/sudoers.d", "/private/var/db/dslocal",
+        "/private/var/db/SystemPolicyConfiguration", "/Library/Application Support/com.apple.TCC",
+        str(Path.home() / "Library" / "Application Support" / "com.apple.TCC"),
+    ] if IS_MACOS else []
+    return macos_paths + [
         "/etc/shadow",
         "/etc/gshadow",
         "/etc/sudoers",
@@ -1234,8 +1557,14 @@ def default_path_denylist() -> list[str]:
 
 
 def default_command_denylist_regex() -> list[str]:
-    """Return combined Windows + Linux destructive shell command regex patterns."""
-    return [
+    """Return cross-platform destructive shell command regex patterns."""
+    macos_patterns = [
+        r"(?i)\bdiskutil\s+(?:eraseDisk|eraseVolume|partitionDisk|secureErase|zeroDisk|resetFusion)\b",
+        r"(?i)\bdiskutil\s+apfs\s+(?:deleteContainer|deleteVolume|eraseVolume)\b",
+        r"(?i)\basr\s+(?:restore|erase)\b",
+        r"(?i)\b(?:newfs|newfs_apfs|newfs_hfs)\b",
+    ] if IS_MACOS else []
+    return macos_patterns + [
         # Windows destructive patterns
         r"(?i)\bdiskpart\b",
         r"(?i)\bcipher\s+/w",

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Gemini PC Agent - First-Time Setup (Linux)
+#  Gemini PC Agent - First-Time Setup (Linux / macOS)
 #
 #  Run once after cloning/downloading:
 #      chmod +x setup.sh start.sh new-token.sh && ./setup.sh
@@ -10,7 +10,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
-echo "=== Gemini PC Agent Setup (Linux) ==="
+OS_NAME="$(uname -s)"
+OS_LABEL="Linux"
+if [[ "$OS_NAME" == "Darwin" ]]; then
+  OS_LABEL="macOS"
+fi
+echo "=== Gemini PC Agent Setup ($OS_LABEL) ==="
 
 # 1. Verify Python 3.11+ & venv module
 if ! command -v python3 >/dev/null 2>&1; then
@@ -28,8 +33,12 @@ echo "[1/5] Using Python $PY_VER ($(command -v python3))"
 
 if ! python3 -m venv --help >/dev/null 2>&1 || ! python3 -m ensurepip --version >/dev/null 2>&1; then
   PY_MM="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
-  echo "ERROR: python3-venv / ensurepip module is missing for Python $PY_MM." >&2
-  echo "       On Ubuntu/Debian/Mint run: sudo apt update && sudo apt install -y python${PY_MM}-venv" >&2
+  echo "ERROR: venv / ensurepip module is missing for Python $PY_MM." >&2
+  if [[ "$OS_NAME" == "Darwin" ]]; then
+    echo "       Install Python 3.11+ from python.org or Homebrew (brew install python), then re-run ./setup.sh." >&2
+  else
+    echo "       On Ubuntu/Debian/Mint run: sudo apt update && sudo apt install -y python${PY_MM}-venv" >&2
+  fi
   exit 1
 fi
 
@@ -62,7 +71,7 @@ echo "      Verified mcp==$MCP_VER"
 # 4. Generate OS-aware config.json if missing
 if [[ ! -f "$ROOT/config.json" ]]; then
   "$VENV_PY" -c 'import config; config.ensure_exists()'
-  echo "[4/5] Created Linux-ready config.json."
+  echo "[4/5] Created $OS_LABEL-ready config.json."
 else
   echo "[4/5] config.json already exists (kept intact)."
 fi
@@ -78,23 +87,46 @@ if [[ ! -f "$ROOT/admin-token.txt" ]]; then
 fi
 
 echo ""
-echo "--- Optional Linux Tools Check ---"
-MISSING_GUI=()
-for cmd in tailscale cloudflared wmctrl xdotool scrot grim xclip wl-copy notify-send; do
-  if command -v "$cmd" >/dev/null 2>&1; then
-    printf "  [OK]      %s (%s)\n" "$cmd" "$(command -v "$cmd")"
-  else
-    printf "  [missing] %s\n" "$cmd"
-    if [[ "$cmd" == "wmctrl" || "$cmd" == "xdotool" || "$cmd" == "scrot" || "$cmd" == "xclip" ]]; then
-      MISSING_GUI+=("$cmd")
+if [[ "$OS_NAME" == "Darwin" ]]; then
+  echo "--- macOS Tools Check ---"
+  for cmd in screencapture pbcopy pbpaste osascript caffeinate tailscale cloudflared; do
+    TOOL_PATH="$(command -v "$cmd" || true)"
+    if [[ "$cmd" == "tailscale" && -z "$TOOL_PATH" && -x "/Applications/Tailscale.app/Contents/MacOS/Tailscale" ]]; then
+      TOOL_PATH="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
     fi
+    if [[ -n "$TOOL_PATH" ]]; then
+      printf "  [OK]      %s (%s)\n" "$cmd" "$TOOL_PATH"
+    else
+      printf "  [missing] %s\n" "$cmd"
+    fi
+  done
+  echo "Tailscale and cloudflared are optional: install the one matching your tunnel mode."
+  echo "  Tailscale: https://tailscale.com/download/mac (open the app and sign in)"
+  echo "  Cloudflare: brew install cloudflared"
+  echo "screencapture, pbcopy/pbpaste, osascript and caffeinate are built into macOS."
+  echo "For GUI tools, allow the launching Terminal/Python in System Settings > Privacy & Security:"
+  echo "  Screen Recording (screenshots) and Accessibility (input/window control)."
+  echo "  macOS may also request Automation permission for System Events."
+  echo "After changing permissions, quit and reopen the launching app or restart the agent."
+else
+  echo "--- Optional Linux Tools Check ---"
+  MISSING_GUI=()
+  for cmd in tailscale cloudflared wmctrl xdotool scrot grim xclip wl-copy notify-send; do
+    if command -v "$cmd" >/dev/null 2>&1; then
+      printf "  [OK]      %s (%s)\n" "$cmd" "$(command -v "$cmd")"
+    else
+      printf "  [missing] %s\n" "$cmd"
+      if [[ "$cmd" == "wmctrl" || "$cmd" == "xdotool" || "$cmd" == "scrot" || "$cmd" == "xclip" ]]; then
+        MISSING_GUI+=("$cmd")
+      fi
+    fi
+  done
+  if [[ ${#MISSING_GUI[@]} -gt 0 ]]; then
+    echo ""
+    echo "Tip (X11 Desktop GUI/Window/Screenshot tools):"
+    echo "  sudo apt install -y wmctrl xdotool scrot xclip libnotify-bin python3-tk"
+    echo "(For Wayland desktops, also install: grim wl-clipboard)"
   fi
-done
-if [[ ${#MISSING_GUI[@]} -gt 0 ]]; then
-  echo ""
-  echo "Tip (X11 Desktop GUI/Window/Screenshot tools):"
-  echo "  sudo apt install -y wmctrl xdotool scrot xclip libnotify-bin python3-tk"
-  echo "(For Wayland desktops, also install: grim wl-clipboard)"
 fi
 
 echo ""
@@ -105,7 +137,9 @@ echo "       ./start.sh --mode tailscale"
 echo "     (or --mode cloudflare for a quick URL, or --mode none for local-only)"
 echo "  2. Open Local Admin Dashboard:"
 echo "       http://127.0.0.1:8768  (login using token in admin-token.txt)"
-echo "     If running on a headless/remote Linux server, forward the port via SSH:"
-echo "       ssh -L 18768:127.0.0.1:8768 user@your-linux-host"
-echo "       and open http://127.0.0.1:18768 in your local browser."
+if [[ "$OS_NAME" != "Darwin" ]]; then
+  echo "     If running on a headless/remote Linux server, forward the port via SSH:"
+  echo "       ssh -L 18768:127.0.0.1:8768 user@your-linux-host"
+  echo "       and open http://127.0.0.1:18768 in your local browser."
+fi
 echo "  3. Paste the MCP URL into Gemini Web -> Settings -> Connected Apps -> Add custom app."

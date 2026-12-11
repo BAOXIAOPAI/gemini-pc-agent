@@ -6,10 +6,16 @@
     auditEntries: [],
     approvals: [],
     toolsList: [],
+    toolsLoaded: false,
     selectedToolCat: "all",
     selectedDrive: null,
     lastDisks: {},
     activeTab: "dashboard",
+    sseState: "connecting",
+    autostartLabelKey: "lbl_autostart",
+    agentPersona: "",
+    // Last payload per view, so a language switch can re-render without refetching.
+    cache: {},
   };
 
   const $ = (id) => document.getElementById(id);
@@ -97,6 +103,26 @@
     el._t = setTimeout(() => el.classList.add("hidden"), ms);
   }
 
+  // Empty states are built with DOM nodes (not innerHTML) so translated text is never parsed as markup.
+  function setEmptyBlock(el, text) {
+    el.textContent = "";
+    const box = document.createElement("div");
+    box.className = "muted";
+    box.textContent = text;
+    el.appendChild(box);
+  }
+
+  function setEmptyRow(tbody, colspan, text) {
+    tbody.textContent = "";
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = colspan;
+    cell.className = "muted";
+    cell.textContent = text;
+    row.appendChild(cell);
+    tbody.appendChild(row);
+  }
+
   async function api(url, opts = {}) {
     const headers = Object.assign({}, opts.headers || {});
     if (opts.method && opts.method !== "GET" && state.csrf) {
@@ -170,13 +196,13 @@
     if (!el) return;
     const v = Number(pct) || 0;
     if (v > 80) {
-      el.textContent = "High";
+      el.textContent = i18n("status_high");
       el.className = "status-pill high";
     } else if (v >= 60) {
-      el.textContent = "Medium";
+      el.textContent = i18n("status_medium");
       el.className = "status-pill medium";
     } else {
-      el.textContent = "Normal";
+      el.textContent = i18n("status_normal");
       el.className = "status-pill normal";
     }
   }
@@ -187,7 +213,7 @@
     state.lastDisks = disks || {};
     const keys = Object.keys(state.lastDisks);
     if (!keys.length) {
-      diskBox.textContent = "No disk data available.";
+      diskBox.textContent = i18n("disk_none");
       return;
     }
     if (!state.selectedDrive || !state.lastDisks[state.selectedDrive]) {
@@ -205,7 +231,7 @@
     const offset = circ * (1 - freePct / 100);
 
     const tabsHtml = keys.map((k) => {
-      const label = k.startsWith("/") ? k : `${k}: Drive`;
+      const label = k.startsWith("/") ? k : i18n("disk_drive_tab", { drive: k });
       return `<button type="button" class="disk-tab-btn${k === state.selectedDrive ? " active" : ""}" data-drive="${k}">${label}</button>`;
     }).join("");
 
@@ -221,20 +247,20 @@
       `<circle class="disk-ring-fill" cx="72" cy="72" r="${r}" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"/>` +
       `</svg>` +
       `<div class="disk-ring-center">` +
-      `<div class="disk-ring-subtop">Free space</div>` +
+      `<div class="disk-ring-subtop">${i18n("disk_free_space")}</div>` +
       `<div class="disk-ring-pct">${Math.round(freePct)}%</div>` +
       `<div class="disk-ring-subbot">${freeGb} / ${totalGb} GB</div>` +
       `</div>` +
       `</div>` +
       `<div class="disk-mobile-info">` +
-      `<div class="disk-mob-title">${state.selectedDrive.startsWith("/") ? `Mount ${state.selectedDrive}` : `Drive ${state.selectedDrive}:\\`}</div>` +
-      `<div class="disk-mob-sub">${freeGb} GB free of ${totalGb} GB total</div>` +
+      `<div class="disk-mob-title">${state.selectedDrive.startsWith("/") ? i18n("disk_mount_title", { path: state.selectedDrive }) : i18n("disk_drive_title", { drive: state.selectedDrive })}</div>` +
+      `<div class="disk-mob-sub">${i18n("disk_mob_sub", { free: freeGb, total: totalGb })}</div>` +
       `</div>` +
       `</div>` +
       `<div class="disk-stats-bar">` +
-      `<div><div class="disk-stat-k">Used</div><div class="disk-stat-v">${usedGb} GB</div></div>` +
-      `<div><div class="disk-stat-k">Free</div><div class="disk-stat-v blue">${freeGb} GB</div></div>` +
-      `<div><div class="disk-stat-k">Total</div><div class="disk-stat-v">${totalGb} GB</div></div>` +
+      `<div><div class="disk-stat-k">${i18n("disk_stat_used")}</div><div class="disk-stat-v">${usedGb} GB</div></div>` +
+      `<div><div class="disk-stat-k">${i18n("disk_stat_free")}</div><div class="disk-stat-v blue">${freeGb} GB</div></div>` +
+      `<div><div class="disk-stat-k">${i18n("disk_stat_total")}</div><div class="disk-stat-v">${totalGb} GB</div></div>` +
       `</div>`;
 
     diskBox.querySelectorAll(".disk-tab-btn").forEach((btn) => {
@@ -246,49 +272,98 @@
   }
 
   function formatAutostartBackend(backend) {
-    if (backend === "windows_startup") return "Windows Startup";
-    if (backend === "systemd_user") return "systemd --user";
-    if (backend === "xdg_autostart") return "XDG Autostart";
-    if (backend === "launchd") return "launchd (macOS login)";
-    return backend || "OS Autostart";
+    if (backend === "windows_startup") return i18n("autostart_backend_windows");
+    if (backend === "systemd_user") return i18n("autostart_backend_systemd");
+    if (backend === "xdg_autostart") return i18n("autostart_backend_xdg");
+    if (backend === "launchd") return i18n("autostart_backend_launchd");
+    return backend || i18n("autostart_backend_os");
+  }
+
+  // --- Localization for dynamically rendered text ---
+  // I18N.t() resolves the active language and falls back to its own English dictionary. The English map
+  // below is only used when web/i18n.js failed to load, so the dashboard still renders readable text.
+  const EN_FALLBACK = {
+    autostart_backend_windows: "Windows Startup",
+    autostart_backend_systemd: "systemd --user",
+    autostart_backend_xdg: "XDG Autostart",
+    autostart_backend_launchd: "launchd (macOS login)",
+    autostart_backend_os: "OS Autostart",
+    doc_title_node: "{name} — Admin Dashboard",
+    tip_autostart_backend: "Start automatically on login ({backend})",
+    tip_autostart_mac: "Login autostart ({backend}): changes apply next login; active services are not started, stopped or restarted",
+    node_meta: "Node: {name} ({platform}) · v{version} · Jobs: {jobs} · {backend} · {caps}",
+    cap_uia: "UIA",
+    cap_screen: "Screen",
+    cap_clipboard: "Clipboard",
+    cap_input: "Input",
+    cap_windows: "Windows",
+    cap_browser: "Browser",
+    state_on: "on",
+    state_off: "off",
+    ph_tsk_cmd_win: "PowerShell command",
+    ph_tsk_cmd_unix: "Bash command",
+    lbl_autostart: "Autostart",
+    lbl_saving: "Saving...",
+  };
+
+  function i18n(key, vars) {
+    const api = typeof window !== "undefined" && window.I18N;
+    if (api && typeof api.t === "function") return api.t(key, vars);
+    const raw = EN_FALLBACK[key] || key;
+    if (!vars) return raw;
+    return raw.replace(/\{(\w+)\}/g, (m, name) =>
+      Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m
+    );
+  }
+
+  // Returns `fallback` (e.g. a value supplied by the API) when the key has no translation.
+  function i18nOr(key, fallback, vars) {
+    const text = i18n(key, vars);
+    return text === key ? fallback : text;
   }
 
   function applyNodeUi(node, autostart) {
     if (!node) return;
+    if (state.cache) state.cache.nodeUi = { node, autostart };
     const backend = (autostart && autostart.backend) || (node.autostart && node.autostart.backend) || (node.capabilities && node.capabilities.autostart_backend);
     const backendLabel = formatAutostartBackend(backend);
     state.autostartBackendLabel = backendLabel;
     state.nodePlatform = node.platform || "windows";
 
     if (node.name) {
-      document.title = `${node.name} — Admin Dashboard`;
+      document.title = i18n("doc_title_node", { name: node.name });
     }
     if ($("nodeIdentitySub")) {
       $("nodeIdentitySub").textContent = `${node.name || "PC Agent"} · ${node.os_label || node.platform || ""} · v${node.version || "—"}`;
     }
     const autoWrap = $("autostartToggle") && $("autostartToggle").closest("label");
     if (autoWrap) {
-      autoWrap.title = `Start automatically on login (${backendLabel})`;
+      autoWrap.title = i18n("tip_autostart_backend", { backend: backendLabel });
     }
     if ($("nodeMetaBar")) {
       const caps = node.capabilities || {};
       const capItems = [
-        ["UIA", !!caps.uia],
-        ["Screen", !!caps.screenshot],
-        ["Clipboard", !!caps.clipboard],
-        ["Input", !!caps.mouse_keyboard],
-        ["Windows", !!caps.window_management],
-        ["Browser", !!caps.browser],
-      ].map(([lbl, ok]) => `${lbl}:${ok ? "on" : "off"}`).join(" · ");
+        ["cap_uia", !!caps.uia],
+        ["cap_screen", !!caps.screenshot],
+        ["cap_clipboard", !!caps.clipboard],
+        ["cap_input", !!caps.mouse_keyboard],
+        ["cap_windows", !!caps.window_management],
+        ["cap_browser", !!caps.browser],
+      ].map(([key, ok]) => `${i18n(key)}:${ok ? i18n("state_on") : i18n("state_off")}`).join(" · ");
       const osLabel = node.os_label || node.platform || "—";
       const dispSrv = node.display_server || "—";
       // On macOS the display server is the OS itself, so avoid "macOS / macos" duplication.
       const platText = dispSrv && dispSrv !== "—" && dispSrv.toLowerCase() !== String(osLabel).toLowerCase()
         ? `${osLabel} / ${dispSrv}`
         : osLabel;
-      $("nodeMetaBar").textContent =
-        `Node: ${node.name || "—"} (${platText})` +
-        ` · v${node.version || "—"} · Jobs: ${node.active_jobs ?? 0} · ${backendLabel} · ${capItems}`;
+      $("nodeMetaBar").textContent = i18n("node_meta", {
+        name: node.name || "—",
+        platform: platText,
+        version: node.version || "—",
+        jobs: node.active_jobs ?? 0,
+        backend: backendLabel,
+        caps: capItems,
+      });
     }
 
     const isWin = (node.platform || "windows") === "windows";
@@ -297,10 +372,10 @@
       $("macosPermissionHint").classList.toggle("hidden", !isMac);
     }
     if (autoWrap && isMac) {
-      autoWrap.title = `Login autostart (${backendLabel}): changes apply next login; active services are not started, stopped or restarted`;
+      autoWrap.title = i18n("tip_autostart_mac", { backend: backendLabel });
     }
     if ($("tskCmd")) {
-      $("tskCmd").placeholder = isWin ? "PowerShell command" : "Bash command";
+      $("tskCmd").placeholder = isWin ? i18n("ph_tsk_cmd_win") : i18n("ph_tsk_cmd_unix");
     }
     if ($("scopeProjects")) {
       $("scopeProjects").placeholder = isWin
@@ -318,42 +393,51 @@
 
   // --- Render status & system ---
   function renderStatus(data) {
+    state.cache.status = data;
     const mcpOk = data.mcp_health && data.mcp_health.ok;
     const mcpData = (data.mcp_health && data.mcp_health.data) || {};
-    $("statMcp").textContent = mcpOk ? "Online" : "Down";
+    $("statMcp").textContent = mcpOk ? i18n("status_online") : i18n("status_down");
     $("statMcp").className = "card-val " + (mcpOk ? "ok-txt" : "err-txt");
     const vis = mcpData.tools_visible != null ? `${mcpData.tools_visible}/${mcpData.tools}` : (mcpData.tools ?? "—");
-    $("statMcpMeta").textContent = `Port ${data.config_summary.server_port} · Active ${vis} · mcp ${mcpData.mcp_version ?? "—"}`;
+    $("statMcpMeta").textContent = i18n("kpi_mcp_meta", {
+      port: data.config_summary.server_port,
+      active: vis,
+      version: mcpData.mcp_version ?? "—",
+    });
     const toolCnt = mcpData.tools_visible ?? mcpData.tools ?? "—";
-    if ($("statMcpToolsPill")) $("statMcpToolsPill").textContent = `${toolCnt} Tools`;
+    if ($("statMcpToolsPill")) $("statMcpToolsPill").textContent = i18n("kpi_tools_count", { n: toolCnt });
     applyNodeUi(data.node, data.autostart);
 
-    $("statWatchdog").textContent = data.watchdog_alive ? "Active" : "Stale";
+    $("statWatchdog").textContent = data.watchdog_alive ? i18n("status_active") : i18n("status_stale");
     $("statWatchdog").className = "card-val " + (data.watchdog_alive ? "ok-txt" : "err-txt");
-    const age = data.heartbeat_age_sec != null ? `${data.heartbeat_age_sec}s ago` : "—";
-    $("statWatchdogMeta").textContent = `PID ${(data.state && data.state.watchdog_pid) || "—"} · beat ${age}`;
-    if ($("statWdPill")) $("statWdPill").textContent = data.watchdog_alive ? "Healthy" : "Check";
+    const age = data.heartbeat_age_sec != null ? i18n("time_ago_sec", { n: data.heartbeat_age_sec }) : "—";
+    $("statWatchdogMeta").textContent = i18n("kpi_watchdog_meta", {
+      pid: (data.state && data.state.watchdog_pid) || "—",
+      age,
+    });
+    if ($("statWdPill")) $("statWdPill").textContent = data.watchdog_alive ? i18n("status_healthy") : i18n("status_check");
 
     const tunnelMode = data.config_summary.mode || "none";
     const tunnelOff = tunnelMode === "none";
-    $("statTunnel").textContent = tunnelOff ? "Off" : (data.config_summary.expose === "public" ? "Public" : "Private");
+    $("statTunnel").textContent = tunnelOff ? i18n("status_off") : (data.config_summary.expose === "public" ? i18n("status_public") : i18n("status_private"));
     $("statTunnel").className = "card-val " + (tunnelOff ? "muted-txt" : "");
-    $("pubUrlText").textContent = tunnelOff ? "(tunnel disabled)" : (data.public_url || "(none)");
+    $("pubUrlText").textContent = tunnelOff ? i18n("tunnel_disabled") : (data.public_url || i18n("value_none"));
     if ($("statTunnelModePill")) $("statTunnelModePill").textContent = tunnelMode;
 
     const sc = data.config_summary.access_scope || { mode: "full" };
-    const modeMap = { full: "Full", project: "Project", app: "Apps", combined: "Scoped" };
-    $("statScope").textContent = modeMap[sc.mode] || "Full";
+    $("statScope").textContent = i18nOr(`scope_mode_${sc.mode}`, i18n("scope_mode_full"));
     $("statScope").className = "card-val " + (sc.mode === "full" ? "" : "ok-txt");
 
     if (typeof data.autostart_enabled === "boolean") {
       $("autostartToggle").checked = data.autostart_enabled;
-      $("autostartLabel").textContent = "Autostart";
-      if ($("statAutoPill")) $("statAutoPill").textContent = data.autostart_enabled ? "Auto ON" : "Auto OFF";
+      state.autostartLabelKey = "lbl_autostart";
+      $("autostartLabel").textContent = i18n("lbl_autostart");
+      if ($("statAutoPill")) $("statAutoPill").textContent = data.autostart_enabled ? i18n("status_auto_on") : i18n("status_auto_off");
     }
   }
 
   function renderSystem(payload) {
+    state.cache.system = payload;
     const cur = payload.current || {};
     const hist = payload.history || [];
     const cpuPct = cur.cpu_pct ?? 0;
@@ -365,19 +449,17 @@
     setStatusBadge($("ramBadge"), ramPct);
 
     const cpuVals = hist.map((x) => Number(x.cpu_pct) || 0);
-    if (cpuVals.length) {
-      const avg = (cpuVals.reduce((a, b) => a + b, 0) / cpuVals.length).toFixed(0);
-      const peak = Math.max(...cpuVals).toFixed(0);
-      $("cpuStats").textContent = `avg ${avg}% · peak ${peak}%`;
-    } else {
-      $("cpuStats").textContent = `avg ${cpuPct}% · peak ${cpuPct}%`;
-    }
+    const avgPct = cpuVals.length
+      ? (cpuVals.reduce((a, b) => a + b, 0) / cpuVals.length).toFixed(0)
+      : cpuPct;
+    const peakPct = cpuVals.length ? Math.max(...cpuVals).toFixed(0) : cpuPct;
+    $("cpuStats").textContent = i18n("cpu_stats", { avg: avgPct, peak: peakPct });
 
     if (cur.ram_total_gb != null && cur.ram_free_gb != null) {
       const usedGb = Math.max(0, Number(cur.ram_total_gb) - Number(cur.ram_free_gb)).toFixed(1);
-      $("resSummary").textContent = `${usedGb} / ${cur.ram_total_gb} GB · ${cur.ram_free_gb} GB free`;
+      $("resSummary").textContent = i18n("ram_summary", { used: usedGb, total: cur.ram_total_gb, free: cur.ram_free_gb });
     } else {
-      $("resSummary").textContent = `RAM free ${cur.ram_free_gb ?? "—"} / ${cur.ram_total_gb ?? "—"} GB`;
+      $("resSummary").textContent = i18n("ram_summary_fallback", { free: cur.ram_free_gb ?? "—", total: cur.ram_total_gb ?? "—" });
     }
     $("sysTime").textContent = cur.ts || "—";
 
@@ -393,7 +475,7 @@
     row.className = "log-line";
     const tool = document.createElement("span");
     tool.className = "log-tool";
-    tool.textContent = item.tool || "log";
+    tool.textContent = item.tool || i18n("log_fallback_tool");
     const ts = document.createElement("span");
     ts.className = "log-ts";
     ts.textContent = item.timestamp || "";
@@ -408,6 +490,7 @@
 
   // --- Approvals tab (F-204) ---
   function renderApprovals(payload) {
+    state.cache.approvals = payload;
     const items = payload.items || [];
     state.approvals = items;
     const pending = items.filter((i) => i.status === "pending");
@@ -430,11 +513,11 @@
     }
     if ($("quickAprSummary")) {
       $("quickAprSummary").textContent = hasPending
-        ? `Pending: ${pending[0].tool} (awaiting approval)`
-        : "No pending approval requests";
+        ? i18n("apr_pending_summary", { tool: pending[0].tool })
+        : i18n("apr_none");
     }
     if ($("quickAprCtaBtn")) {
-      $("quickAprCtaBtn").textContent = `Approvals (${pending.length}) →`;
+      $("quickAprCtaBtn").textContent = i18n("btn_approvals_cta", { n: pending.length });
     }
 
     const quick = $("mobileQuickApr");
@@ -449,10 +532,10 @@
         info.className = "quick-apr-info";
         const title = document.createElement("div");
         title.className = "quick-apr-title";
-        title.textContent = `Pending Approval (${pending.length}): ${top.tool}`;
+        title.textContent = i18n("apr_quick_title", { n: pending.length, tool: top.tool });
         const sub = document.createElement("div");
         sub.className = "quick-apr-sub";
-        sub.textContent = top.impact || "Requires your authorization before execution.";
+        sub.textContent = top.impact || i18n("apr_default_impact");
         info.append(title, sub);
 
         const acts = document.createElement("div");
@@ -460,12 +543,12 @@
         const okBtn = document.createElement("button");
         okBtn.type = "button";
         okBtn.className = "btn ok";
-        okBtn.textContent = "Approve";
+        okBtn.textContent = i18n("btn_approve");
         okBtn.addEventListener("click", () => decideApproval(top.id, "approve"));
         const noBtn = document.createElement("button");
         noBtn.type = "button";
         noBtn.className = "btn danger";
-        noBtn.textContent = "Deny";
+        noBtn.textContent = i18n("btn_deny");
         noBtn.addEventListener("click", () => decideApproval(top.id, "deny"));
         acts.append(okBtn, noBtn);
         quick.append(info, acts);
@@ -475,7 +558,7 @@
     const listEl = $("pendingAprList");
     listEl.innerHTML = "";
     if (!pending.length) {
-      listEl.innerHTML = `<div class="muted">No pending approval requests.</div>`;
+      setEmptyBlock(listEl, i18n("apr_none_dot"));
     } else {
       const nowSec = Date.now() / 1000;
       for (const it of pending) {
@@ -489,7 +572,7 @@
         title.textContent = `${it.tool} (${it.id})`;
         const meta = document.createElement("span");
         meta.className = "muted";
-        meta.textContent = `${it.created_at} · ~${left}s left`;
+        meta.textContent = i18n("apr_time_left", { created: it.created_at, left });
         head.append(title, meta);
 
         const imp = document.createElement("div");
@@ -504,11 +587,11 @@
         btns.className = "controls";
         const okBtn = document.createElement("button");
         okBtn.className = "btn ok";
-        okBtn.textContent = "Approve";
+        okBtn.textContent = i18n("btn_approve");
         okBtn.addEventListener("click", () => decideApproval(it.id, "approve"));
         const noBtn = document.createElement("button");
         noBtn.className = "btn danger";
-        noBtn.textContent = "Deny";
+        noBtn.textContent = i18n("btn_deny");
         noBtn.addEventListener("click", () => decideApproval(it.id, "deny"));
         btns.append(okBtn, noBtn);
 
@@ -521,7 +604,7 @@
     histBody.innerHTML = "";
     const decided = items.filter((i) => i.status !== "pending").slice(0, 30);
     if (!decided.length) {
-      histBody.innerHTML = `<tr><td colspan="4" class="muted">No approval history yet.</td></tr>`;
+      setEmptyRow(histBody, 4, i18n("apr_hist_none"));
     } else {
       for (const it of decided) {
         const tr = document.createElement("tr");
@@ -533,7 +616,8 @@
         const td3 = document.createElement("td");
         const b = document.createElement("span");
         b.className = "badge " + (it.status === "approved" ? "ok-bg" : "err-bg");
-        b.textContent = it.status.toUpperCase();
+        // Keep the backend status value; only translate statuses we know about.
+        b.textContent = i18nOr(`apr_status_${it.status}`, String(it.status).toUpperCase());
         td3.appendChild(b);
         const td4 = document.createElement("td");
         td4.textContent = it.impact || "";
@@ -555,12 +639,35 @@
       body: JSON.stringify({ decision }),
     });
     const d = await r.json();
-    if (!r.ok) showToast(`Failed: ${d.error || r.status}`);
-    else showToast(`Approval ${id}: ${decision.toUpperCase()}`);
+    if (!r.ok) showToast(i18n("toast_failed", { error: d.error || r.status }));
+    else showToast(i18n("toast_approval_decided", { id, decision: i18n(`decision_${decision}`) }));
     await loadApprovals();
   }
 
   // --- Tools policy tab (F-201) ---
+  const CATEGORY_KEYS = {
+    "Browser": "cat_browser",
+    "Context": "cat_context",
+    "File": "cat_file",
+    "GUI / UIA": "cat_gui_uia",
+    "Git": "cat_git",
+    "Keyboard": "cat_keyboard",
+    "Mouse": "cat_mouse",
+    "Obsidian": "cat_obsidian",
+    "Productivity": "cat_productivity",
+    "Screen": "cat_screen",
+    "Shell": "cat_shell",
+    "System": "cat_system",
+    "Window": "cat_window",
+    "External MCP": "cat_external_mcp",
+  };
+
+  // Unknown categories (e.g. from an external MCP server) keep their API value.
+  function categoryLabel(cat) {
+    const key = CATEGORY_KEYS[cat];
+    return key ? i18n(key) : (cat || i18n("cat_other"));
+  }
+
   function renderToolCatPills() {
     const box = $("toolsCatPills");
     if (!box) return;
@@ -569,8 +676,8 @@
       const c = t.category || "Other";
       counts[c] = (counts[c] || 0) + 1;
     }
-    const cats = [["all", `All (${(state.toolsList || []).length})`]];
-    Object.keys(counts).sort().forEach((c) => cats.push([c, `${c} (${counts[c]})`]));
+    const cats = [["all", i18n("cat_all", { n: (state.toolsList || []).length })]];
+    Object.keys(counts).sort().forEach((c) => cats.push([c, i18n("cat_named", { name: categoryLabel(c), n: counts[c] })]));
     box.innerHTML = "";
     for (const [val, label] of cats) {
       const btn = document.createElement("button");
@@ -598,7 +705,7 @@
 
     tbody.innerHTML = "";
     if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="5" class="muted">No matching tools.</td></tr>`;
+      setEmptyRow(tbody, 5, i18n("tools_none"));
       return;
     }
 
@@ -609,19 +716,19 @@
       tdName.textContent = t.name;
 
       const tdCat = document.createElement("td");
-      tdCat.textContent = t.category;
+      tdCat.textContent = categoryLabel(t.category);
 
       const tdType = document.createElement("td");
       const b = document.createElement("span");
       b.className = "badge " + (t.read_only ? "ok-bg" : "warn-bg");
-      b.textContent = t.read_only ? "Read-only" : "Destructive";
+      b.textContent = t.read_only ? i18n("tool_read_only") : i18n("tool_destructive");
       tdType.appendChild(b);
       if (t.available === false) {
         const ub = document.createElement("span");
         ub.className = "badge muted";
         ub.style.marginLeft = "6px";
-        ub.textContent = "Unavailable";
-        ub.title = t.unavailable_reason || "Unavailable on this host OS/session";
+        ub.textContent = i18n("tool_unavailable");
+        ub.title = t.unavailable_reason || i18n("tool_unavailable_default");
         tdType.appendChild(ub);
       }
 
@@ -636,7 +743,7 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = `seg-btn ${opt}${t.policy === opt ? " active" : ""}`;
-        btn.textContent = opt;
+        btn.textContent = i18n(`policy_${opt}`);
         btn.addEventListener("click", async () => {
           if (t.policy === opt) return;
           const prev = t.policy;
@@ -651,14 +758,14 @@
             body: JSON.stringify({ tool: t.name, policy: opt }),
           });
           if (rr.ok) {
-            showToast(`${t.name} -> ${opt} (hot-reload)`);
+            showToast(i18n("toast_policy_set", { tool: t.name, policy: i18n(`policy_${opt}`) }));
           } else {
             t.policy = prev;
             seg.querySelectorAll(".seg-btn").forEach((sb, idx) => {
               const p = ["allow", "ask", "deny"][idx];
               sb.classList.toggle("active", p === prev);
             });
-            showToast("Failed to update tool policy.");
+            showToast(i18n("toast_policy_failed"));
           }
         });
         seg.appendChild(btn);
@@ -676,12 +783,13 @@
     const r = await api("/api/profiles");
     if (!r.ok) return;
     const data = await r.json();
+    state.cache.profiles = data;
     const active = data.active_profile || "";
     sel.innerHTML = "";
     for (const p of data.profiles || []) {
       const opt = document.createElement("option");
       opt.value = p.id;
-      opt.textContent = p.name;
+      opt.textContent = profileName(p);
       if (p.id === active) opt.selected = true;
       sel.appendChild(opt);
     }
@@ -691,6 +799,7 @@
     const r = await api("/api/tools");
     const data = await r.json();
     state.toolsList = data.tools || [];
+    state.toolsLoaded = true;
     renderToolCatPills();
     renderToolsTable();
     await loadToolsProfileSwitcher();
@@ -703,19 +812,26 @@
       body: JSON.stringify({ preset }),
     });
     if (r.ok) {
-      showToast(`Preset '${preset}' applied (hot-reload).`);
+      showToast(i18n("toast_preset_applied", { preset: i18nOr(`preset_${preset}`, preset) }));
       await loadTools();
     }
   }
 
-  async function loadProfiles() {
+  // Built-in profiles are translated by id; custom profiles keep the name/description from the API.
+  function profileName(p) {
+    return p.builtin ? i18nOr(`profile_${p.id}_name`, p.name) : p.name;
+  }
+
+  function profileDescription(p) {
+    if (p.builtin) return i18nOr(`profile_${p.id}_desc`, p.description || "");
+    // Default text for profiles saved without a description (profiles.py).
+    return p.description || i18nOr("profile_custom_default_desc", "");
+  }
+
+  function renderProfiles(data) {
     const grid = $("profilesGrid");
     if (!grid) return;
-    const r = await api("/api/profiles");
-    if (!r.ok) return;
-    const data = await r.json();
     const active = data.active_profile || "";
-    const applyLabel = (window.I18N && window.I18N.t("prof_apply_btn")) || "Apply";
     grid.innerHTML = "";
 
     for (const p of data.profiles || []) {
@@ -729,17 +845,17 @@
       const head = document.createElement("div");
       head.className = "row-between";
       const title = document.createElement("strong");
-      title.textContent = p.name;
+      title.textContent = profileName(p);
       head.appendChild(title);
       if (p.id === active) {
         const b = document.createElement("span");
         b.className = "badge ok-bg";
-        b.textContent = "ACTIVE";
+        b.textContent = i18n("badge_active");
         head.appendChild(b);
       }
 
       const desc = document.createElement("span");
-      desc.textContent = p.description || "";
+      desc.textContent = profileDescription(p);
 
       const actions = document.createElement("div");
       actions.className = "controls";
@@ -750,15 +866,15 @@
       applyBtn.className = p.id === active ? "btn-mini" : "btn primary";
       applyBtn.style.padding = "4px 10px";
       applyBtn.style.fontSize = "0.78rem";
-      applyBtn.textContent = applyLabel;
+      applyBtn.textContent = i18n("prof_apply_btn");
       applyBtn.addEventListener("click", async () => {
         const res = await api(`/api/profiles/${encodeURIComponent(p.id)}/apply`, { method: "POST" });
         const d = await res.json();
         if (res.ok) {
-          showToast(`Profile '${p.name}' applied (hot-reload).`);
+          showToast(i18n("toast_profile_applied", { name: profileName(p) }));
           await loadSecurityTab();
         } else {
-          showToast(`Failed: ${d.error}`);
+          showToast(i18n("toast_failed", { error: d.error }));
         }
       });
       actions.appendChild(applyBtn);
@@ -767,12 +883,12 @@
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "btn-mini";
-        delBtn.textContent = "Delete";
+        delBtn.textContent = i18n("btn_delete");
         delBtn.addEventListener("click", async () => {
-          if (!confirm(`Delete profile '${p.name}'?`)) return;
+          if (!confirm(i18n("confirm_delete_profile", { name: p.name }))) return;
           const res = await api(`/api/profiles/${encodeURIComponent(p.id)}`, { method: "DELETE" });
           if (res.ok) {
-            showToast(`Profile '${p.name}' deleted.`);
+            showToast(i18n("toast_profile_deleted", { name: p.name }));
             await loadProfiles();
           }
         });
@@ -782,6 +898,15 @@
       card.append(head, desc, actions);
       grid.appendChild(card);
     }
+  }
+
+  async function loadProfiles() {
+    if (!$("profilesGrid")) return;
+    const r = await api("/api/profiles");
+    if (!r.ok) return;
+    const data = await r.json();
+    state.cache.profiles = data;
+    renderProfiles(data);
   }
 
   // --- Security & Undo tab ---
@@ -810,7 +935,7 @@
 
     const totpOn = Boolean(state.config && state.config.admin && state.config.admin.totp);
     const tb = $("totpStatusBadge");
-    tb.textContent = totpOn ? "ENABLED" : "DISABLED";
+    tb.textContent = totpOn ? i18n("status_enabled") : i18n("status_disabled");
     tb.className = "badge " + (totpOn ? "ok-bg" : "warn-bg");
 
     await loadUndo();
@@ -840,21 +965,19 @@
       body: JSON.stringify(payload),
     });
     const d = await r.json();
-    if (!r.ok) showToast(`Failed to save guardrails: ${d.error || r.status}`);
+    if (!r.ok) showToast(i18n("toast_guardrails_failed", { error: d.error || r.status }));
     else {
       state.config = d.config;
-      showToast("Guardrails saved (hot-reload).");
+      showToast(i18n("toast_guardrails_saved"));
     }
   }
 
-  async function loadUndo() {
-    const r = await api("/api/undo");
-    const data = await r.json();
+  function renderUndo(data) {
     const tbody = $("undoBody");
     tbody.innerHTML = "";
     const items = data.items || [];
     if (!items.length) {
-      tbody.innerHTML = `<tr><td colspan="4" class="muted">No undo snapshots yet.</td></tr>`;
+      setEmptyRow(tbody, 4, i18n("undo_none"));
       return;
     }
     for (const it of items) {
@@ -870,23 +993,23 @@
       const td4 = document.createElement("td");
       const diffBtn = document.createElement("button");
       diffBtn.className = "btn-mini";
-      diffBtn.textContent = "Diff";
+      diffBtn.textContent = i18n("btn_diff");
       diffBtn.style.marginRight = "6px";
       diffBtn.addEventListener("click", async () => {
         const rr = await api(`/api/undo/${encodeURIComponent(it.id)}/diff`);
         const dd = await rr.json();
         const pre = $("undoDiffPre");
         pre.classList.remove("hidden");
-        pre.textContent = dd.diff || "(no differences)";
+        pre.textContent = dd.diff || i18n("undo_no_diff");
       });
       const btn = document.createElement("button");
       btn.className = "btn-mini";
-      btn.textContent = it.restored ? "Restored" : "Restore";
+      btn.textContent = it.restored ? i18n("btn_restored") : i18n("btn_restore");
       btn.addEventListener("click", async () => {
-        if (!confirm(`Restore '${it.original_path}' from snapshot ${it.id}?`)) return;
+        if (!confirm(i18n("confirm_restore", { path: it.original_path, id: it.id }))) return;
         const rr = await api(`/api/undo/${encodeURIComponent(it.id)}`, { method: "POST" });
         const dd = await rr.json();
-        showToast(rr.ok ? dd.message : `Restore failed: ${dd.error}`);
+        showToast(rr.ok ? dd.message : i18n("toast_restore_failed", { error: dd.error }));
         await loadUndo();
       });
       td4.append(diffBtn, btn);
@@ -895,20 +1018,45 @@
     }
   }
 
+  async function loadUndo() {
+    const r = await api("/api/undo");
+    const data = await r.json();
+    state.cache.undo = data;
+    renderUndo(data);
+  }
+
   // --- SSE ---
+  // The label/pill are owned by JS (not data-i18n) so a language switch never resets the live state.
+  function renderSseState() {
+    const s = state.sseState;
+    if (s === "live") {
+      $("sseDot").className = "dot live";
+      $("sseLabel").textContent = i18n("sse_state_live");
+      if ($("sseStatusPill")) $("sseStatusPill").textContent = i18n("sse_pill_live");
+    } else if (s === "offline") {
+      $("sseDot").className = "dot err";
+      $("sseLabel").textContent = i18n("sse_state_offline");
+      if ($("sseStatusPill")) $("sseStatusPill").textContent = i18n("sse_pill_offline");
+    } else {
+      $("sseDot").className = "dot";
+      $("sseLabel").textContent = i18n("sse_connecting");
+      if ($("sseStatusPill")) $("sseStatusPill").textContent = i18n("sse_pill_sync");
+    }
+  }
+
   function startSSE() {
     if (state.es) state.es.close();
     const es = new EventSource("/api/events");
     state.es = es;
+    state.sseState = "connecting";
+    renderSseState();
     es.onopen = () => {
-      $("sseDot").className = "dot live";
-      $("sseLabel").textContent = "Live SSE connected";
-      if ($("sseStatusPill")) $("sseStatusPill").textContent = "LIVE";
+      state.sseState = "live";
+      renderSseState();
     };
     es.onerror = () => {
-      $("sseDot").className = "dot err";
-      $("sseLabel").textContent = "SSE disconnected — reconnecting...";
-      if ($("sseStatusPill")) $("sseStatusPill").textContent = "OFFLINE";
+      state.sseState = "offline";
+      renderSseState();
     };
     es.addEventListener("status", (ev) => renderStatus(JSON.parse(ev.data)));
     es.addEventListener("system", (ev) => renderSystem(JSON.parse(ev.data)));
@@ -930,42 +1078,61 @@
     cur[parts[parts.length - 1]] = val;
   }
 
+  function renderTunnelStatus(d, ok) {
+    const box = $("tsPortStatusBox");
+    if (!box) return;
+    box.textContent = "";
+    if (!ok || !d.available) {
+      box.textContent = d.reason || d.error || i18n("ts_unavailable");
+      return;
+    }
+    const summary = document.createElement("div");
+    summary.textContent = i18n("ts_summary", {
+      https: d.desired_https_port,
+      expose: d.desired_expose,
+      target: d.target_port,
+      status: d.port_status,
+    });
+    box.appendChild(summary);
+    if (d.conflict) {
+      const warn = document.createElement("div");
+      warn.style.color = "var(--danger, #dc2626)";
+      warn.textContent = i18n("ts_conflict", { reason: d.conflict_reason });
+      box.appendChild(warn);
+    }
+    if (d.existing_mapping) {
+      const ex = document.createElement("div");
+      ex.textContent = i18n("ts_existing", {
+        key: d.existing_mapping.key,
+        backend: d.existing_mapping.backend,
+        exposure: d.existing_mapping.exposure,
+        owned: d.existing_mapping.owned_by_agent,
+      });
+      box.appendChild(ex);
+    }
+    const avail = document.createElement("div");
+    avail.textContent = i18n("ts_free_ports", {
+      ports: (d.available_ports && d.available_ports.length) ? d.available_ports.join(", ") : i18n("value_none"),
+    });
+    box.appendChild(avail);
+    if (d.public_url) {
+      const pub = document.createElement("div");
+      pub.textContent = i18n("ts_verified_url", { url: d.public_url });
+      box.appendChild(pub);
+    }
+  }
+
   async function loadTunnelStatus() {
     const box = $("tsPortStatusBox");
     if (!box) return;
-    box.textContent = "Inspecting Tailscale port mappings...";
+    box.textContent = i18n("ts_inspecting");
     try {
       const r = await api("/api/tunnel/status");
       const d = await r.json();
-      box.textContent = "";
-      if (!r.ok || !d.available) {
-        box.textContent = d.reason || d.error || "Tailscale status unavailable.";
-        return;
-      }
-      const summary = document.createElement("div");
-      summary.textContent = `HTTPS ${d.desired_https_port} (${d.desired_expose}) -> 127.0.0.1:${d.target_port}: status=${d.port_status}`;
-      box.appendChild(summary);
-      if (d.conflict) {
-        const warn = document.createElement("div");
-        warn.style.color = "var(--danger, #dc2626)";
-        warn.textContent = `Conflict: ${d.conflict_reason}`;
-        box.appendChild(warn);
-      }
-      if (d.existing_mapping) {
-        const ex = document.createElement("div");
-        ex.textContent = `Existing mapping: ${d.existing_mapping.key} -> ${d.existing_mapping.backend} (${d.existing_mapping.exposure}, owned=${d.existing_mapping.owned_by_agent})`;
-        box.appendChild(ex);
-      }
-      const avail = document.createElement("div");
-      avail.textContent = `Free HTTPS ports: ${(d.available_ports && d.available_ports.length) ? d.available_ports.join(", ") : "none"}`;
-      box.appendChild(avail);
-      if (d.public_url) {
-        const pub = document.createElement("div");
-        pub.textContent = `Verified URL: ${d.public_url}`;
-        box.appendChild(pub);
-      }
+      state.cache.tunnel = { d, ok: r.ok };
+      renderTunnelStatus(d, r.ok);
     } catch (err) {
-      box.textContent = `Inspection error: ${err}`;
+      box.textContent = i18n("ts_error", { error: err });
     }
   }
 
@@ -995,7 +1162,7 @@
     });
     const nextOverwrite = Boolean(getByPath(payload, "tunnel.force_overwrite"));
     if (!prevOverwrite && nextOverwrite) {
-      if (!confirm("Enable force_overwrite? This allows replacing another service's Tailscale mapping on the selected HTTPS port (foreign private Serve mappings remain protected).")) {
+      if (!confirm(i18n("confirm_force_overwrite"))) {
         return;
       }
     }
@@ -1006,38 +1173,42 @@
     });
     const data = await r.json();
     if (!r.ok) {
-      showToast(`Save failed: ${data.error || r.status}`);
+      showToast(i18n("toast_save_failed", { error: data.error || r.status }));
       return;
     }
     state.config = data.config;
     if (data.restart_required) {
       $("restartBanner").classList.remove("hidden");
-      showToast("Settings saved (restart required).");
+      showToast(i18n("toast_settings_saved_restart"));
     } else {
       $("restartBanner").classList.add("hidden");
-      showToast("Settings saved (hot-reload).");
+      showToast(i18n("toast_settings_saved"));
     }
   }
 
   // --- Audit tab ---
-  async function loadAudit() {
-    const q = encodeURIComponent($("auditQuery").value.trim());
-    const tool = encodeURIComponent($("auditTool").value);
-    const limit = encodeURIComponent($("auditLimit").value || "200");
-    const r = await api(`/api/logs/audit?limit=${limit}&q=${q}&tool=${tool}`);
-    const data = await r.json();
+  function renderAudit(data) {
     state.auditEntries = data.entries || [];
 
     const sel = $("auditTool");
     const curVal = sel.value;
-    sel.innerHTML = `<option value="">All tools</option>` +
-      (data.tools || []).map((t) => `<option value="${t}">${t}</option>`).join("");
+    sel.textContent = "";
+    const allOpt = document.createElement("option");
+    allOpt.value = "";
+    allOpt.textContent = i18n("audit_all_tools");
+    sel.appendChild(allOpt);
+    for (const tool of data.tools || []) {
+      const opt = document.createElement("option");
+      opt.value = tool;
+      opt.textContent = tool;
+      sel.appendChild(opt);
+    }
     sel.value = curVal;
 
     const body = $("auditBody");
     body.innerHTML = "";
     if (!state.auditEntries.length) {
-      body.innerHTML = `<tr><td colspan="3" class="muted">No matching entries.</td></tr>`;
+      setEmptyRow(body, 3, i18n("audit_none"));
       return;
     }
     for (const item of state.auditEntries) {
@@ -1046,8 +1217,10 @@
       td1.className = "mono";
       td1.textContent = item.timestamp;
       const td2 = document.createElement("td");
-      td2.innerHTML = `<span class="log-tool"></span>`;
-      td2.firstChild.textContent = item.tool;
+      const toolSpan = document.createElement("span");
+      toolSpan.className = "log-tool";
+      toolSpan.textContent = item.tool;
+      td2.appendChild(toolSpan);
       const td3 = document.createElement("td");
       td3.className = "mono";
       td3.textContent = item.detail;
@@ -1056,33 +1229,42 @@
     }
   }
 
+  async function loadAudit() {
+    const q = encodeURIComponent($("auditQuery").value.trim());
+    const tool = encodeURIComponent($("auditTool").value);
+    const limit = encodeURIComponent($("auditLimit").value || "200");
+    const r = await api(`/api/logs/audit?limit=${limit}&q=${q}&tool=${tool}`);
+    const data = await r.json();
+    state.cache.audit = data;
+    renderAudit(data);
+  }
+
   // --- System logs tab ---
   async function loadSysLog() {
     const name = $("logFileSelect").value;
     const lines = $("logLinesInput").value || "150";
     const r = await api(`/api/logs/${encodeURIComponent(name)}?lines=${encodeURIComponent(lines)}`);
     const data = await r.json();
-    $("sysLogPre").textContent = (data.lines || []).join("\n") || "(empty)";
+    state.cache.syslog = data;
+    $("sysLogPre").textContent = (data.lines || []).join("\n") || i18n("log_empty");
   }
 
   // --- Control actions ---
   async function runControl(action) {
-    if (action === "stop" && !confirm("Stop MCP Server, Tunnel, and Dashboard?")) return;
+    if (action === "stop" && !confirm(i18n("confirm_stop_all"))) return;
     const r = await api(`/api/control/${action}`, { method: "POST" });
     const data = await r.json();
-    showToast(data.message || `Action '${action}' sent.`);
+    showToast(data.message || i18n("toast_action_sent", { action: i18nOr(`ctrl_${action}`, action) }));
     if (action === "restart") $("restartBanner").classList.add("hidden");
   }
 
   // --- Gallery, Jobs, Commands, Prompts, Memory, Tasks, External MCP ---
-  async function loadShots() {
-    const r = await api("/api/shots");
-    const data = await r.json();
+  function renderShots(data) {
     const grid = $("shotsGrid");
     grid.innerHTML = "";
     const items = data.items || [];
     if (!items.length) {
-      grid.innerHTML = `<div class="muted">No screenshots in shots/ yet.</div>`;
+      setEmptyBlock(grid, i18n("shots_none"));
       return;
     }
     for (const s of items) {
@@ -1095,11 +1277,11 @@
       const meta = document.createElement("div");
       meta.className = "shot-meta";
       const lbl = document.createElement("span");
-      lbl.textContent = `${s.name} (${s.size_kb} KB)`;
+      lbl.textContent = i18n("shot_label", { name: s.name, kb: s.size_kb });
       lbl.title = lbl.textContent;
       const del = document.createElement("button");
       del.className = "btn-mini";
-      del.textContent = "Delete";
+      del.textContent = i18n("btn_delete");
       del.addEventListener("click", async () => {
         await api(`/api/shots/${encodeURIComponent(s.name)}`, { method: "DELETE" });
         await loadShots();
@@ -1110,14 +1292,19 @@
     }
   }
 
-  async function loadJobs() {
-    const r = await api("/api/jobs");
+  async function loadShots() {
+    const r = await api("/api/shots");
     const data = await r.json();
+    state.cache.shots = data;
+    renderShots(data);
+  }
+
+  function renderJobs(data) {
     const tbody = $("jobsBody");
     tbody.innerHTML = "";
     const items = data.items || [];
     if (!items.length) {
-      tbody.innerHTML = `<tr><td colspan="3" class="muted">No background jobs yet.</td></tr>`;
+      setEmptyRow(tbody, 3, i18n("jobs_none"));
       return;
     }
     for (const j of items) {
@@ -1126,22 +1313,26 @@
       td1.className = "mono";
       td1.textContent = `${j.id} — ${j.label || ""}`;
       const td2 = document.createElement("td");
-      td2.textContent = `${j.status} (${j.exit_code ?? "…"})`;
+      // Unknown statuses keep the API value.
+      td2.textContent = i18n("job_status", {
+        status: i18nOr(`job_status_${j.status}`, j.status),
+        code: j.exit_code ?? "…",
+      });
       const td3 = document.createElement("td");
       const vBtn = document.createElement("button");
       vBtn.className = "btn-mini";
-      vBtn.textContent = "Log";
+      vBtn.textContent = i18n("btn_log");
       vBtn.addEventListener("click", async () => {
         const rr = await api(`/api/jobs/${encodeURIComponent(j.id)}`);
         const d = await rr.json();
         $("jobOutPre").classList.remove("hidden");
-        $("jobOutPre").textContent = d.output_tail || "(no output yet)";
+        $("jobOutPre").textContent = d.output_tail || i18n("job_no_output");
       });
       td3.appendChild(vBtn);
       if (j.status === "running" || j.status === "queued") {
         const sBtn = document.createElement("button");
         sBtn.className = "btn-mini";
-        sBtn.textContent = "Stop";
+        sBtn.textContent = i18n("btn_stop");
         sBtn.style.marginLeft = "6px";
         sBtn.addEventListener("click", async () => {
           await api(`/api/jobs/${encodeURIComponent(j.id)}/stop`, { method: "POST" });
@@ -1154,14 +1345,19 @@
     }
   }
 
-  async function loadRecentCommands() {
-    const r = await api("/api/commands/recent");
+  async function loadJobs() {
+    const r = await api("/api/jobs");
     const data = await r.json();
+    state.cache.jobs = data;
+    renderJobs(data);
+  }
+
+  function renderRecentCommands(data) {
     const tbody = $("cmdsBody");
     tbody.innerHTML = "";
     const items = data.items || [];
     if (!items.length) {
-      tbody.innerHTML = `<tr><td colspan="3" class="muted">No run_command history yet.</td></tr>`;
+      setEmptyRow(tbody, 3, i18n("cmds_none"));
       return;
     }
     for (const c of items) {
@@ -1175,7 +1371,7 @@
       const td3 = document.createElement("td");
       const btn = document.createElement("button");
       btn.className = "btn-mini";
-      btn.textContent = "Re-Run";
+      btn.textContent = i18n("btn_rerun");
       btn.addEventListener("click", async () => {
         const rr = await api("/api/commands/rerun", {
           method: "POST",
@@ -1183,7 +1379,7 @@
           body: JSON.stringify(c),
         });
         const d = await rr.json();
-        showToast(rr.ok ? `Running as ${d.job.id}` : `Failed: ${d.error}`);
+        showToast(rr.ok ? i18n("toast_running_as", { id: d.job.id }) : i18n("toast_failed", { error: d.error }));
         await loadJobs();
       });
       td3.appendChild(btn);
@@ -1192,14 +1388,19 @@
     }
   }
 
-  async function loadPrompts() {
-    const r = await api("/api/prompts");
+  async function loadRecentCommands() {
+    const r = await api("/api/commands/recent");
     const data = await r.json();
+    state.cache.commands = data;
+    renderRecentCommands(data);
+  }
+
+  function renderPrompts(data) {
     const box = $("promptsList");
     box.innerHTML = "";
     const items = data.items || [];
     if (!items.length) {
-      box.innerHTML = `<div class="muted">No saved prompts yet.</div>`;
+      setEmptyBlock(box, i18n("prm_none"));
       return;
     }
     for (const p of items.slice().reverse()) {
@@ -1213,14 +1414,14 @@
       btns.className = "controls";
       const cp = document.createElement("button");
       cp.className = "btn-mini";
-      cp.textContent = "Copy";
+      cp.textContent = i18n("btn_copy");
       cp.addEventListener("click", () => {
         navigator.clipboard.writeText(p.text);
-        showToast("Prompt copied to clipboard.");
+        showToast(i18n("toast_prompt_copied"));
       });
       const del = document.createElement("button");
       del.className = "btn-mini";
-      del.textContent = "Delete";
+      del.textContent = i18n("btn_delete");
       del.addEventListener("click", async () => {
         await api(`/api/prompts/${encodeURIComponent(p.id)}`, { method: "DELETE" });
         await loadPrompts();
@@ -1236,10 +1437,21 @@
     }
   }
 
+  async function loadPrompts() {
+    const r = await api("/api/prompts");
+    const data = await r.json();
+    state.cache.prompts = data;
+    renderPrompts(data);
+  }
+
   async function loadMemory() {
     const r = await api("/api/memory");
     const d = await r.json();
     $("memoryText").value = d.content || "";
+  }
+
+  function personaLabel(persona) {
+    return i18nOr(`persona_${persona}`, persona);
   }
 
   async function loadAgentRules() {
@@ -1248,18 +1460,17 @@
     if (!r.ok) return;
     const d = await r.json();
     $("agentRulesText").value = d.content || "";
+    if (d.persona) state.agentPersona = d.persona;
     if ($("agentPersonaSelect") && d.persona) $("agentPersonaSelect").value = d.persona;
-    if ($("agentPersonaBadge") && d.persona) $("agentPersonaBadge").textContent = d.persona;
+    if ($("agentPersonaBadge") && d.persona) $("agentPersonaBadge").textContent = personaLabel(d.persona);
   }
 
-  async function loadTasks() {
-    const r = await api("/api/tasks");
-    const data = await r.json();
+  function renderTasks(data) {
     const tbody = $("tasksBody");
     tbody.innerHTML = "";
     const items = data.items || [];
     if (!items.length) {
-      tbody.innerHTML = `<tr><td colspan="5" class="muted">No scheduled tasks yet.</td></tr>`;
+      setEmptyRow(tbody, 5, i18n("tsk_none"));
       return;
     }
     for (const t of items) {
@@ -1267,25 +1478,29 @@
       const td1 = document.createElement("td");
       td1.textContent = t.name;
       const td2 = document.createElement("td");
-      td2.textContent = t.schedule_type === "daily" ? `Daily ${t.daily_time}` : `Every ${t.interval_minutes}m`;
+      td2.textContent = t.schedule_type === "daily"
+        ? i18n("tsk_daily", { time: t.daily_time })
+        : i18n("tsk_every", { n: t.interval_minutes });
       const td3 = document.createElement("td");
       td3.className = "mono";
       td3.textContent = t.command;
       const td4 = document.createElement("td");
       td4.className = "mono";
-      td4.textContent = t.last_run_at ? `${t.last_run_at} (exit=${t.last_exit_code})` : "never";
+      td4.textContent = t.last_run_at
+        ? i18n("tsk_last_run", { time: t.last_run_at, code: t.last_exit_code })
+        : i18n("value_never");
       const td5 = document.createElement("td");
       const runBtn = document.createElement("button");
       runBtn.className = "btn-mini";
-      runBtn.textContent = "Run";
+      runBtn.textContent = i18n("btn_run");
       runBtn.addEventListener("click", async () => {
         const rr = await api(`/api/tasks/${encodeURIComponent(t.id)}/run`, { method: "POST" });
         const dd = await rr.json();
-        showToast(rr.ok ? `Task started (${dd.job.id})` : `Failed: ${dd.error}`);
+        showToast(rr.ok ? i18n("toast_task_started", { id: dd.job.id }) : i18n("toast_failed", { error: dd.error }));
       });
       const delBtn = document.createElement("button");
       delBtn.className = "btn-mini";
-      delBtn.textContent = "Delete";
+      delBtn.textContent = i18n("btn_delete");
       delBtn.style.marginLeft = "6px";
       delBtn.addEventListener("click", async () => {
         await api(`/api/tasks/${encodeURIComponent(t.id)}`, { method: "DELETE" });
@@ -1297,22 +1512,30 @@
     }
   }
 
-  async function loadMcpExternal() {
-    const r = await api("/api/mcp-servers");
+  async function loadTasks() {
+    const r = await api("/api/tasks");
     const data = await r.json();
+    state.cache.tasks = data;
+    renderTasks(data);
+  }
+
+  function renderMcpExternal(data) {
     const tbody = $("mcpExtBody");
     tbody.innerHTML = "";
     const servers = data.servers || [];
     if (!servers.length) {
-      tbody.innerHTML = `<tr><td colspan="5" class="muted">No external MCP servers configured yet. Add one above to bridge another app.</td></tr>`;
+      setEmptyRow(tbody, 5, i18n("ext_none"));
       return;
     }
     for (const s of servers) {
       const tr = document.createElement("tr");
       const td1 = document.createElement("td");
-      td1.innerHTML = `<strong></strong><div class="muted mono"></div>`;
-      td1.querySelector("strong").textContent = s.name;
-      td1.querySelector(".muted").textContent = s.id;
+      const nameEl = document.createElement("strong");
+      nameEl.textContent = s.name;
+      const idEl = document.createElement("div");
+      idEl.className = "muted mono";
+      idEl.textContent = s.id;
+      td1.append(nameEl, idEl);
 
       const td2 = document.createElement("td");
       td2.textContent = s.transport;
@@ -1324,35 +1547,35 @@
       const td4 = document.createElement("td");
       const b = document.createElement("span");
       b.className = "badge " + (s.enabled ? "ok-bg" : "warn-bg");
-      b.textContent = s.enabled ? "ON" : "OFF";
+      b.textContent = s.enabled ? i18n("state_on_badge") : i18n("state_off_badge");
       td4.appendChild(b);
 
       const td5 = document.createElement("td");
       const togBtn = document.createElement("button");
       togBtn.className = "btn-mini";
-      togBtn.textContent = s.enabled ? "Disable" : "Enable";
+      togBtn.textContent = s.enabled ? i18n("btn_disable") : i18n("btn_enable");
       togBtn.addEventListener("click", async () => {
         await api(`/api/mcp-servers/${encodeURIComponent(s.id)}/toggle`, { method: "POST" });
         await loadMcpExternal();
       });
       const testBtn = document.createElement("button");
       testBtn.className = "btn-mini";
-      testBtn.textContent = "Test";
+      testBtn.textContent = i18n("btn_test");
       testBtn.style.marginLeft = "6px";
       testBtn.addEventListener("click", async () => {
         const pre = $("mcpTestPre");
         pre.classList.remove("hidden");
-        pre.textContent = `Testing connection to '${s.id}'...`;
+        pre.textContent = i18n("ext_testing", { id: s.id });
         const rr = await api(`/api/mcp-servers/${encodeURIComponent(s.id)}/test`, { method: "POST" });
         const dd = await rr.json();
         pre.textContent = JSON.stringify(dd, null, 2);
       });
       const delBtn = document.createElement("button");
       delBtn.className = "btn-mini";
-      delBtn.textContent = "Delete";
+      delBtn.textContent = i18n("btn_delete");
       delBtn.style.marginLeft = "6px";
       delBtn.addEventListener("click", async () => {
-        if (!confirm(`Delete external MCP server '${s.name}'?`)) return;
+        if (!confirm(i18n("confirm_delete_ext", { name: s.name }))) return;
         await api(`/api/mcp-servers/${encodeURIComponent(s.id)}`, { method: "DELETE" });
         await loadMcpExternal();
       });
@@ -1362,27 +1585,35 @@
     }
   }
 
+  async function loadMcpExternal() {
+    const r = await api("/api/mcp-servers");
+    const data = await r.json();
+    state.cache.mcpext = data;
+    renderMcpExternal(data);
+  }
+
   // --- Tab routing ---
+  // English fallback only: i18n.js owns tab_<name>_title / tab_<name>_sub for every supported language.
   const TAB_META = {
-    dashboard: ["Dashboard", "Real-time status, resources & live log"],
-    approvals: ["Approval Queue", "Live authorization for tools set to 'ask'"],
-    tools: ["Tool Policies", "Configure allow / ask / deny per tool with instant hot-reload"],
-    mcpext: ["External MCP Hub", "Bridge external MCP servers (Obsidian, Blender, Notion, SQLite, etc.)"],
-    security: ["Security & Undo", "Access scope, path sandbox, command denylist, rate limit, TOTP & snapshot restore"],
-    gallery: ["Gallery, Jobs & Command History", "Screenshot previews, long-running jobs & command re-run"],
-    prompts: ["Prompts & Memory", "Reusable prompts, persistent memory.md & session export"],
-    tasks: ["Scheduled Tasks", "Local watchdog cron running without Gemini quota"],
-    settings: ["Settings", "config.json editor (single source of truth)"],
-    audit: ["Audit Log", "Complete history of mutating agent actions"],
-    logs: ["System Logs", "Tail server, watchdog, admin & tunnel logs"],
+    dashboard: ["Dashboard", "Real-time status & agent controls"],
+    approvals: ["Approval Queue", "Approve or deny sensitive tool actions before execution"],
+    tools: ["Tools & Policies", "Per-tool allow / ask / deny rules (hot-reload)"],
+    mcpext: ["External MCP Hub", "Connect MCP servers from other apps (Obsidian, Blender, Notion, etc.)"],
+    security: ["Security, Scope & Undo", "Access scope, path/command guardrails, TOTP 2FA & file restore"],
+    gallery: ["Gallery, Jobs & Re-Run", "Screenshots, background jobs, and recent shell commands"],
+    prompts: ["Prompts & Memory", "Reusable prompt library, memory.md, and Markdown export"],
+    tasks: ["Scheduled Tasks", "Local cron-like jobs managed by Watchdog"],
+    settings: ["Settings", "Edit config.json with hot-reload & restart detection"],
+    audit: ["Audit Log", "Search actions.log & export JSON / CSV"],
+    logs: ["System Logs", "Live viewer for watchdog, server, admin & tunnel logs"],
   };
 
   function renderTabHeader(name) {
-    const t = window.I18N ? window.I18N.t : null;
+    const meta = TAB_META[name] || ["", ""];
     const titleKey = `tab_${name}_title`;
     const subKey = `tab_${name}_sub`;
-    $("pageTitle").textContent = (t && t(titleKey) !== titleKey) ? t(titleKey) : TAB_META[name][0];
-    $("pageSub").textContent = (t && t(subKey) !== subKey) ? t(subKey) : TAB_META[name][1];
+    $("pageTitle").textContent = i18nOr(titleKey, meta[0]);
+    $("pageSub").textContent = i18nOr(subKey, meta[1]);
   }
 
   function switchTab(name) {
@@ -1404,9 +1635,43 @@
     if (name === "logs") loadSysLog();
   }
 
-  window.addEventListener("gpa:langchange", () => {
+  // Re-render JS-owned text from the last payload of each view (no refetch) when the language changes.
+  function rerenderOnLangChange() {
+    const c = state.cache;
     renderTabHeader(state.activeTab || "dashboard");
-  });
+    renderSseState();
+    if (c.status) renderStatus(c.status);
+    if (c.system) renderSystem(c.system);
+    if (c.approvals) renderApprovals(c.approvals);
+    if (state.toolsLoaded) {
+      renderToolCatPills();
+      renderToolsTable();
+    }
+    if (c.profiles) renderProfiles(c.profiles);
+    if (c.undo) renderUndo(c.undo);
+    if (c.tunnel) renderTunnelStatus(c.tunnel.d, c.tunnel.ok);
+    if (c.audit) renderAudit(c.audit);
+    if (c.syslog) $("sysLogPre").textContent = (c.syslog.lines || []).join("\n") || i18n("log_empty");
+    if (c.shots) renderShots(c.shots);
+    if (c.jobs) renderJobs(c.jobs);
+    if (c.commands) renderRecentCommands(c.commands);
+    if (c.prompts) renderPrompts(c.prompts);
+    if (c.tasks) renderTasks(c.tasks);
+    if (c.mcpext) renderMcpExternal(c.mcpext);
+    if ($("autostartLabel")) $("autostartLabel").textContent = i18n(state.autostartLabelKey);
+    if ($("checkPubBtn")) $("checkPubBtn").textContent = i18n("btn_check_pub");
+    if ($("agentPersonaBadge") && state.agentPersona) $("agentPersonaBadge").textContent = personaLabel(state.agentPersona);
+    if (state.config && state.config.admin) {
+      const totpOn = Boolean(state.config.admin.totp);
+      const tb = $("totpStatusBadge");
+      if (tb) tb.textContent = totpOn ? i18n("status_enabled") : i18n("status_disabled");
+    }
+    // Node identity / meta bar / autostart tooltip are JS-owned but built from i18n keys.
+    const nodeMeta = $("nodeMetaBar");
+    if (nodeMeta && state.cache.nodeUi) applyNodeUi(state.cache.nodeUi.node, state.cache.nodeUi.autostart);
+  }
+
+  window.addEventListener("gpa:langchange", rerenderOnLangChange);
 
   // --- Bind events ---
   $("loginForm").addEventListener("submit", async (ev) => {
@@ -1429,9 +1694,10 @@
     } else {
       const data = await r.json().catch(() => ({}));
       if (data.totp_required) $("totpLoginWrap").classList.remove("hidden");
+      const retryMin = Math.max(1, Math.ceil(Number(data.retry_after_sec || 300) / 60));
       $("loginError").textContent = data.error === "too_many_attempts"
-        ? "Too many failed attempts. Try again in 5 minutes."
-        : (data.error === "invalid_totp" ? "Invalid 6-digit TOTP code." : "Invalid admin token.");
+        ? i18n("login_err_rate_limited", { minutes: retryMin })
+        : (data.error === "invalid_totp" ? i18n("login_err_totp") : i18n("login_err_token"));
     }
   });
 
@@ -1502,7 +1768,7 @@
           $("liveLogBox").innerHTML = "";
           (ld.entries || []).slice().reverse().forEach(appendLiveLog);
         }
-        showToast("Dashboard refreshed.");
+        showToast(i18n("toast_dash_refreshed"));
       } catch {}
     });
   }
@@ -1520,19 +1786,18 @@
       const res = await api(`/api/profiles/${encodeURIComponent(pid)}/apply`, { method: "POST" });
       const d = await res.json().catch(() => ({}));
       if (res.ok) {
-        const label = (d.profile && d.profile.name) || pid;
-        showToast(`Profile '${label}' applied (hot-reload).`);
+        // apply_profile() returns {"profile": {...}, "config": ...}; fall back to the cached list.
+        const cached = (state.cache.profiles && (state.cache.profiles.profiles || []).find((p) => p.id === pid)) || { id: pid, name: pid, builtin: false };
+        showToast(i18n("toast_profile_applied", { name: profileName(d.profile || cached) }));
         await loadTools();
       } else {
-        showToast(`Failed: ${d.error || res.status}`);
+        showToast(i18n("toast_failed", { error: d.error || res.status }));
       }
     });
   }
 
   $("emergencyBtn").addEventListener("click", async () => {
-    const ok = confirm(
-      "EMERGENCY KILL!\n\nThis will:\n1. Rotate secret-token.txt (invalidates your old Gemini URL immediately)\n2. Turn off Tailscale Funnel/Serve\n3. Stop MCP Server, Watchdog & Dashboard\n\nContinue?"
-    );
+    const ok = confirm(i18n("confirm_emergency"));
     if (!ok) return;
     const r = await api("/api/control/emergency", {
       method: "POST",
@@ -1540,18 +1805,18 @@
       body: JSON.stringify({}),
     });
     const d = await r.json();
-    showToast(d.message || "Emergency Kill triggered.", 6000);
+    showToast(d.message || i18n("toast_emergency"), 6000);
   });
 
   $("checkPubBtn").addEventListener("click", async () => {
-    $("checkPubBtn").textContent = "Checking...";
+    $("checkPubBtn").textContent = i18n("btn_checking");
     try {
       const r = await api("/api/status?public=1");
       const data = await r.json();
       const ok = data.public_health && data.public_health.ok;
-      showToast(ok ? "Public Health: OK" : "Public Health: FAILED / unreachable");
+      showToast(ok ? i18n("toast_pub_ok") : i18n("toast_pub_failed"));
     } finally {
-      $("checkPubBtn").textContent = "Check Public";
+      $("checkPubBtn").textContent = i18n("btn_check_pub");
     }
   });
 
@@ -1575,17 +1840,18 @@
       if (r.ok) {
         $("profNameInput").value = "";
         $("profDescInput").value = "";
-        showToast(`Saved profile '${d.profile.name}'.`);
+        showToast(i18n("toast_profile_saved", { name: d.profile.name }));
         await loadProfiles();
       } else {
-        showToast(`Save failed: ${d.error}`);
+        showToast(i18n("toast_save_failed", { error: d.error }));
       }
     });
   }
 
   $("autostartToggle").addEventListener("change", async (ev) => {
     const enabled = ev.target.checked;
-    $("autostartLabel").textContent = "Saving...";
+    state.autostartLabelKey = "lbl_saving";
+    $("autostartLabel").textContent = i18n("lbl_saving");
     try {
       const r = await api("/api/autostart", {
         method: "POST",
@@ -1593,19 +1859,20 @@
         body: JSON.stringify({ enabled }),
       });
       const d = await r.json();
+      state.autostartLabelKey = "lbl_autostart";
+      $("autostartLabel").textContent = i18n("lbl_autostart");
       if (!r.ok) {
         ev.target.checked = !enabled;
-        $("autostartLabel").textContent = "Autostart";
-        showToast(`Autostart failed: ${d.error || r.status}`);
+        showToast(i18n("toast_autostart_failed", { error: d.error || r.status }));
       } else {
-        $("autostartLabel").textContent = "Autostart";
-        if ($("statAutoPill")) $("statAutoPill").textContent = d.enabled ? "Auto ON" : "Auto OFF";
+        if ($("statAutoPill")) $("statAutoPill").textContent = d.enabled ? i18n("status_auto_on") : i18n("status_auto_off");
         const backendLbl = state.autostartBackendLabel || formatAutostartBackend(d.backend);
-        showToast(`${backendLbl}: ${d.enabled ? "ENABLED" : "DISABLED"}`);
+        showToast(i18n(d.enabled ? "toast_autostart_enabled" : "toast_autostart_disabled", { backend: backendLbl }));
       }
     } catch {
       ev.target.checked = !enabled;
-      $("autostartLabel").textContent = "Autostart";
+      state.autostartLabelKey = "lbl_autostart";
+      $("autostartLabel").textContent = i18n("lbl_autostart");
     }
   });
 
@@ -1617,11 +1884,11 @@
     const allowed_projects = lines("scopeProjects");
     const allowed_apps = lines("scopeApps");
     if ((mode === "project" || mode === "combined") && !allowed_projects.length) {
-      showToast("Add at least 1 project folder first.");
+      showToast(i18n("toast_scope_need_projects"));
       return;
     }
     if ((mode === "app" || mode === "combined") && !allowed_apps.length) {
-      showToast("Add at least 1 application name first.");
+      showToast(i18n("toast_scope_need_apps"));
       return;
     }
     const payload = structuredClone(state.config || {});
@@ -1639,10 +1906,10 @@
       body: JSON.stringify(payload),
     });
     const d = await r.json();
-    if (!r.ok) showToast(`Failed to save scope: ${d.error || r.status}`);
+    if (!r.ok) showToast(i18n("toast_scope_failed", { error: d.error || r.status }));
     else {
       state.config = d.config;
-      showToast(`Access scope '${mode.toUpperCase()}' active (hot-reload).`);
+      showToast(i18n("toast_scope_active", { mode: i18nOr(`scope_mode_${mode}`, mode.toUpperCase()) }));
     }
   });
 
@@ -1687,17 +1954,17 @@
     if (r.ok) {
       $("totpSetupBox").classList.add("hidden");
       $("totpVerifyInput").value = "";
-      showToast("TOTP 2FA enabled!");
+      showToast(i18n("toast_totp_enabled"));
       await loadSecurityTab();
     } else {
-      showToast(`TOTP verification failed: ${d.error}`);
+      showToast(i18n("toast_totp_verify_failed", { error: d.error }));
     }
   });
   $("totpDisableBtn").addEventListener("click", async () => {
-    if (!confirm("Disable TOTP 2FA for dashboard login?")) return;
+    if (!confirm(i18n("confirm_totp_disable"))) return;
     const r = await api("/api/totp/disable", { method: "POST" });
     if (r.ok) {
-      showToast("TOTP 2FA disabled.");
+      showToast(i18n("toast_totp_disabled"));
       await loadSecurityTab();
     }
   });
@@ -1705,13 +1972,13 @@
   $("settingsForm").addEventListener("submit", saveConfig);
   if ($("refreshTsStatusBtn")) $("refreshTsStatusBtn").addEventListener("click", loadTunnelStatus);
   $("resetCfgBtn").addEventListener("click", async () => {
-    if (!confirm("Reset all settings to defaults?")) return;
+    if (!confirm(i18n("confirm_reset_settings"))) return;
     const r = await api("/api/config/reset", { method: "POST" });
     const data = await r.json();
     state.config = data.config;
     await loadConfig();
     await loadTunnelStatus();
-    showToast("Settings reset to defaults.");
+    showToast(i18n("toast_settings_reset"));
   });
 
   $("auditSearchBtn").addEventListener("click", loadAudit);
@@ -1761,10 +2028,10 @@
       $("extCmd").value = "";
       $("extArgs").value = "";
       $("extUrl").value = "";
-      showToast(`External MCP '${d.server.id}' saved (hot-reload).`);
+      showToast(i18n("toast_ext_saved", { id: d.server.id }));
       await loadMcpExternal();
     } else {
-      showToast(`Failed to save MCP: ${d.error}`);
+      showToast(i18n("toast_ext_failed", { error: d.error }));
     }
   });
 
@@ -1780,7 +2047,7 @@
       $("prmTitle").value = "";
       $("prmTags").value = "";
       $("prmText").value = "";
-      showToast("Prompt saved.");
+      showToast(i18n("toast_prompt_saved"));
       await loadPrompts();
     }
   });
@@ -1791,7 +2058,7 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: $("memoryText").value }),
     });
-    if (r.ok) showToast("memory.md saved.");
+    if (r.ok) showToast(i18n("toast_memory_saved"));
   });
   $("reloadMemoryBtn").addEventListener("click", loadMemory);
 
@@ -1805,11 +2072,13 @@
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok) {
+        const applied = d.persona || persona;
+        state.agentPersona = applied;
         $("agentRulesText").value = d.content || "";
-        if ($("agentPersonaBadge")) $("agentPersonaBadge").textContent = d.persona || persona;
-        showToast(`Persona '${d.persona || persona}' applied to AGENT_RULES.md (ready for next agent_bootstrap call).`);
+        if ($("agentPersonaBadge")) $("agentPersonaBadge").textContent = personaLabel(applied);
+        showToast(i18n("toast_persona_applied", { persona: personaLabel(applied) }));
       } else {
-        showToast(`Failed: ${d.error || r.status}`);
+        showToast(i18n("toast_failed", { error: d.error || r.status }));
       }
     });
   }
@@ -1823,10 +2092,12 @@
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok) {
-        if ($("agentPersonaBadge")) $("agentPersonaBadge").textContent = d.persona || persona;
-        showToast("AGENT_RULES.md saved (ready for next agent_bootstrap call).");
+        const saved = d.persona || persona;
+        state.agentPersona = saved;
+        if ($("agentPersonaBadge")) $("agentPersonaBadge").textContent = personaLabel(saved);
+        showToast(i18n("toast_rules_saved"));
       } else {
-        showToast(`Failed: ${d.error || r.status}`);
+        showToast(i18n("toast_failed", { error: d.error || r.status }));
       }
     });
   }
@@ -1841,7 +2112,7 @@
       body: JSON.stringify({ limit: 100 }),
     });
     const d = await r.json();
-    showToast(r.ok ? `Exported ${d.count} entries to Markdown` : `Export failed: ${d.error}`);
+    showToast(r.ok ? i18n("toast_exported", { n: d.count }) : i18n("toast_export_failed", { error: d.error }));
   });
 
   $("taskForm").addEventListener("submit", async (ev) => {
@@ -1864,10 +2135,10 @@
     if (r.ok) {
       $("tskName").value = "";
       $("tskCmd").value = "";
-      showToast("Scheduled task added.");
+      showToast(i18n("toast_task_added"));
       await loadTasks();
     } else {
-      showToast(`Failed: ${d.error}`);
+      showToast(i18n("toast_failed", { error: d.error }));
     }
   });
 
@@ -1879,8 +2150,7 @@
       const banner = $("updateBanner");
       if (!banner) return;
       if (d.update_available && d.latest && localStorage.getItem("gpa_dismiss_ver") !== d.latest) {
-        const tpl = (window.I18N && window.I18N.t("upd_available")) || "New version {latest} is available (current: {current}).";
-        $("updateBannerText").textContent = tpl.replace("{latest}", d.latest).replace("{current}", d.current || "");
+        $("updateBannerText").textContent = i18n("upd_available", { latest: d.latest, current: d.current || "" });
         if (d.release_url) $("updateReleaseLink").href = d.release_url;
         banner.dataset.latest = d.latest;
         banner.classList.remove("hidden");
@@ -1926,14 +2196,14 @@
       if (r.ok && d.ok) {
         const banner = $("migrationBanner");
         if (banner) banner.classList.add("hidden");
-        showToast(d.message || "Config updated.", "ok");
+        showToast(d.message || i18n("toast_config_updated"));
         if (typeof refreshStatus === "function") refreshStatus().catch(() => {});
         if (typeof loadTools === "function") loadTools().catch(() => {});
       } else {
-        showToast(d.error || "Migration action failed.", "err");
+        showToast(d.error || i18n("toast_migration_failed"));
       }
     } catch {
-      showToast("Migration action failed.", "err");
+      showToast(i18n("toast_migration_failed"));
     }
   }
 

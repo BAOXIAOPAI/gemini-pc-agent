@@ -18,7 +18,7 @@
         <span class="login-host-pill"><span class="dot live"></span>127.0.0.1</span>
       </div>
       <div class="login-header-actions">
-        <button type="button" class="theme-switch" data-theme-toggle aria-label="Toggle Light/Dark Theme" title="Toggle Light/Dark Theme">
+        <button type="button" class="theme-switch" data-theme-toggle aria-label="Toggle Light/Dark Theme" title="Toggle Light/Dark Theme" data-i18n-aria-label="a11y_theme_toggle" data-i18n-title="a11y_theme_toggle">
           <span class="ts-opt ts-sun" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
           </span>
@@ -26,7 +26,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
           </span>
         </button>
-        <select id="loginLangSelect" class="lang-select" aria-label="Language">
+        <select id="loginLangSelect" class="lang-select" aria-label="Language" data-i18n-aria-label="a11y_language">
           <option value="en">EN · English</option>
           <option value="id">ID · Indonesia</option>
           <option value="zh">ZH · 中文</option>
@@ -45,7 +45,7 @@
               <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L14.3 9.7L22 12L14.3 14.3L12 22L9.7 14.3L2 12L9.7 9.7L12 2Z"/></svg>
             </div>
             <div>
-              <h1>Welcome back</h1>
+              <h1 data-i18n="login_welcome">Welcome back</h1>
               <p class="muted" style="margin:0" data-i18n="login_sub">Local Admin Dashboard (127.0.0.1)</p>
             </div>
           </div>
@@ -58,8 +58,8 @@
               <span class="input-ico-left" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></svg>
               </span>
-              <input id="tokenInput" type="password" autocomplete="off" data-i18n-ph="login_token_ph" placeholder="Paste admin token here..." required>
-              <button type="button" id="toggleTokenVis" class="token-eye-btn" aria-label="Show or hide token">
+              <input id="tokenInput" type="password" autocomplete="off" data-i18n-placeholder="login_token_ph" placeholder="Paste admin token here..." required>
+              <button type="button" id="toggleTokenVis" class="token-eye-btn" aria-label="Show or hide token" data-i18n-aria-label="a11y_token_vis">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
             </div>
@@ -67,16 +67,16 @@
             <div id="totpLoginWrap" class="hidden">
               <div class="login-label-row">
                 <label for="totpBox1" data-i18n="login_totp_lbl">TOTP Code (6 digits)</label>
-                <span class="muted" style="font-size:0.72rem">Required if 2FA enabled</span>
+                <span class="muted" style="font-size:0.72rem" data-i18n="login_totp_hint">Required if 2FA enabled</span>
               </div>
               <input id="totpLoginInput" type="hidden" autocomplete="one-time-code">
-              <div class="totp-boxes" role="group" aria-label="6-digit TOTP code">
-                <input id="totpBox1" class="totp-box" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="TOTP digit 1">
-                <input class="totp-box" type="text" inputmode="numeric" maxlength="1" aria-label="TOTP digit 2">
-                <input class="totp-box" type="text" inputmode="numeric" maxlength="1" aria-label="TOTP digit 3">
-                <input class="totp-box" type="text" inputmode="numeric" maxlength="1" aria-label="TOTP digit 4">
-                <input class="totp-box" type="text" inputmode="numeric" maxlength="1" aria-label="TOTP digit 5">
-                <input class="totp-box" type="text" inputmode="numeric" maxlength="1" aria-label="TOTP digit 6">
+              <div class="totp-boxes" role="group" aria-label="6-digit TOTP code" data-i18n-aria-label="a11y_totp_group">
+                <input id="totpBox1" class="totp-box" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="TOTP digit 1" data-i18n-aria-label="a11y_totp_digit" data-i18n-vars='{"n":1}'>
+                <input class="totp-box" type="text" inputmode="numeric" maxlength="1" aria-label="TOTP digit 2" data-i18n-aria-label="a11y_totp_digit" data-i18n-vars='{"n":2}'>
+                <input class="totp-box" type="text" inputmode="numeric" maxlength="1" aria-label="TOTP digit 3" data-i18n-aria-label="a11y_totp_digit" data-i18n-vars='{"n":3}'>
+                <input class="totp-box" type="text" inputmode="numeric" maxlength="1" aria-label="TOTP digit 4" data-i18n-aria-label="a11y_totp_digit" data-i18n-vars='{"n":4}'>
+                <input class="totp-box" type="text" inputmode="numeric" maxlength="1" aria-label="TOTP digit 5" data-i18n-aria-label="a11y_totp_digit" data-i18n-vars='{"n":5}'>
+                <input class="totp-box" type="text" inputmode="numeric" maxlength="1" aria-label="TOTP digit 6" data-i18n-aria-label="a11y_totp_digit" data-i18n-vars='{"n":6}'>
               </div>
             </div>
 
@@ -99,14 +99,14 @@
 
           <div class="login-lock-foot">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <span>Bound strictly to 127.0.0.1 · Local session only</span>
+            <span data-i18n="login_foot_lock">Bound strictly to 127.0.0.1 · Local session only</span>
           </div>
         </div>
       </div>
 
       <div id="loginHealthPill" class="login-status-pill">
         <span class="dot live"></span>
-        <span>Local Admin · CSRF &amp; Rate-Limit Protected</span>
+        <span data-i18n="login_health_pill">Local Admin · CSRF &amp; Rate-Limit Protected</span>
       </div>
     </div>
   </div>
@@ -123,7 +123,7 @@
           </span>
           <div>
             <div class="brand-title">Gemini Agent</div>
-            <div id="nodeIdentitySub" class="brand-sub">Local Admin · 127.0.0.1</div>
+            <div id="nodeIdentitySub" class="brand-sub" data-i18n="shell_node_identity_default">Local Admin · 127.0.0.1</div>
           </div>
         </div>
       </div>
@@ -177,25 +177,25 @@
         <div class="sse-card-head">
           <div class="sse-card-title">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L14.3 9.7L22 12L14.3 14.3L12 22L9.7 14.3L2 12L9.7 9.7L12 2Z"/></svg>
-            <span>SSE Stream</span>
+            <span data-i18n="sse_card_title">SSE Stream</span>
           </div>
           <span id="sseStatusPill" class="sse-live-badge">SYNC</span>
         </div>
         <div class="sse-pill">
           <span id="sseDot" class="dot"></span>
-          <span id="sseLabel" data-i18n="sse_connecting">Connecting SSE...</span>
+          <span id="sseLabel">Connecting SSE...</span>
         </div>
-        <div class="sse-card-note">Watchdog &amp; tunnel live telemetry channel.</div>
-        <button type="button" class="btn-dark-pill" data-ctrl="restart">Restart Agent</button>
+        <div class="sse-card-note" data-i18n="sse_card_note">Watchdog &amp; tunnel live telemetry channel.</div>
+        <button type="button" class="btn-dark-pill" data-ctrl="restart" data-i18n="btn_restart_agent">Restart Agent</button>
       </div>
 
       <div class="sidebar-footer">
         <div class="sidebar-row-item">
           <span class="sidebar-row-left">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
-            <span>Dark Mode</span>
+            <span data-i18n="shell_dark_mode">Dark Mode</span>
           </span>
-          <button type="button" class="theme-switch" data-theme-toggle aria-label="Toggle Light/Dark Theme">
+          <button type="button" class="theme-switch" data-theme-toggle aria-label="Toggle Light/Dark Theme" data-i18n-aria-label="a11y_theme_toggle">
             <span class="ts-opt ts-sun" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
             </span>
@@ -218,7 +218,7 @@
         <div class="profile-card">
           <div class="profile-avatar">PC</div>
           <div>
-            <div class="profile-name">Local Admin</div>
+            <div class="profile-name" data-i18n="profile_name_local_admin">Local Admin</div>
             <div class="profile-host">127.0.0.1</div>
           </div>
         </div>
@@ -228,7 +228,7 @@
     <main class="main">
       <header class="topbar">
         <div class="topbar-left">
-          <button type="button" id="mobileMenuBtn" class="icon-btn mobile-menu-btn" aria-label="Open menu">
+          <button type="button" id="mobileMenuBtn" class="icon-btn mobile-menu-btn" aria-label="Open menu" data-i18n-aria-label="a11y_open_menu">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <div>
@@ -239,13 +239,13 @@
 
         <div class="topbar-right">
           <div class="bell-wrap">
-            <button type="button" id="notifBellBtn" class="icon-btn" aria-label="Pending approvals" title="Pending approvals">
+            <button type="button" id="notifBellBtn" class="icon-btn" aria-label="Pending approvals" title="Pending approvals" data-i18n-aria-label="a11y_pending_approvals" data-i18n-title="a11y_pending_approvals">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             </button>
             <span id="bellBadge" class="bell-badge hidden">0</span>
           </div>
 
-          <select id="sidebarLangSelect" class="lang-select" aria-label="Language">
+          <select id="sidebarLangSelect" class="lang-select" aria-label="Language" data-i18n-aria-label="a11y_language">
             <option value="en">EN</option>
             <option value="id">ID</option>
             <option value="zh">ZH</option>
@@ -255,10 +255,10 @@
 
           <div class="global-search">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input id="globalSearchInput" type="text" placeholder="Search tools, audit logs...">
+            <input id="globalSearchInput" type="text" placeholder="Search tools, audit logs..." data-i18n-placeholder="ph_global_search">
           </div>
 
-          <button class="btn-emergency-pill" id="emergencyBtn" title="Stop server, rotate MCP token, and disable tunnel exposure">
+          <button class="btn-emergency-pill" id="emergencyBtn" title="Stop server, rotate MCP token, and disable tunnel exposure" data-i18n-title="tip_emergency">
             <span class="kill-dot"></span>
             <span data-i18n="btn_emergency">Emergency Kill</span>
           </button>
@@ -275,20 +275,20 @@
       </div>
 
       <div id="migrationBanner" class="banner hidden" role="alert">
-        <span id="migrationBannerText">Config v1 -&gt; v2 migration is pending. Tools are fail-closed until you choose Accept v2 Migration or Keep v1 Config.</span>
+        <span id="migrationBannerText" data-i18n="mig_banner_text">Config v1 -&gt; v2 migration is pending. Tools are fail-closed until you choose Accept v2 Migration or Keep v1 Config.</span>
         <div class="controls">
-          <button type="button" id="btnMigrationAccept" class="btn primary">Accept v2 Migration</button>
-          <button type="button" id="btnMigrationDecline" class="btn ghost">Keep v1 Config</button>
+          <button type="button" id="btnMigrationAccept" class="btn primary" data-i18n="mig_accept">Accept v2 Migration</button>
+          <button type="button" id="btnMigrationDecline" class="btn ghost" data-i18n="mig_keep">Keep v1 Config</button>
         </div>
       </div>
 
       <!-- TAB 1: DASHBOARD (FigCraft 310 / 658 / 1490) -->
       <section id="tab-dashboard" class="tab-panel active">
         <div class="highlights-bar">
-          <div class="section-title">System Highlights</div>
+          <div class="section-title" data-i18n="dash_highlights">System Highlights</div>
           <div class="ctrl-pills">
-            <label class="ctrl-pill toggle-pill" title="Start automatically on login">
-              <span id="autostartLabel">Autostart</span>
+            <label class="ctrl-pill toggle-pill" title="Start automatically on login" data-i18n-title="tip_autostart">
+              <span id="autostartLabel" data-i18n="lbl_autostart">Autostart</span>
               <span class="toggle-switch">
                 <input id="autostartToggle" type="checkbox">
                 <span class="toggle-slider"></span>
@@ -299,7 +299,7 @@
             <button type="button" class="ctrl-pill" data-ctrl="stop"><span class="c-dot muted"></span><span data-i18n="btn_stop">Stop</span></button>
             <button type="button" class="ctrl-pill" id="refreshDashBtn">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-              <span>Refresh<span class="hide-mob"> Data</span></span>
+              <span><span data-i18n="btn_refresh">Refresh</span><span class="hide-mob" data-i18n="btn_refresh_data_mob"> Data</span></span>
             </button>
           </div>
         </div>
@@ -313,12 +313,12 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/></svg>
               </div>
               <span class="kpi-title" data-i18n="card_mcp">MCP Server</span>
-              <span id="statMcpToolsPill" class="kpi-pill blue" style="margin-left:auto">— Tools</span>
+              <span id="statMcpToolsPill" class="kpi-pill blue" style="margin-left:auto" data-i18n="kpi_tools_pending">— Tools</span>
             </div>
             <div class="kpi-body">
               <div class="kpi-main">
                 <div class="card-val" id="statMcp">—</div>
-                <div class="card-meta" id="statMcpMeta">Port — · Tools —</div>
+                <div class="card-meta" id="statMcpMeta" data-i18n="kpi_mcp_meta_pending">Port — · Tools —</div>
               </div>
               <svg class="kpi-mini-viz" viewBox="0 0 58 34" aria-hidden="true">
                 <rect x="4" y="22" width="5" height="10" rx="2" fill="#4285F4"/>
@@ -337,12 +337,12 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
               </div>
               <span class="kpi-title" data-i18n="card_watchdog">Watchdog</span>
-              <span id="statWdPill" class="kpi-pill indigo" style="margin-left:auto">Healthy</span>
+              <span id="statWdPill" class="kpi-pill indigo" style="margin-left:auto" data-i18n="status_healthy">Healthy</span>
             </div>
             <div class="kpi-body">
               <div class="kpi-main">
                 <div class="card-val" id="statWatchdog">—</div>
-                <div class="card-meta" id="statWatchdogMeta">Heartbeat —</div>
+                <div class="card-meta" id="statWatchdogMeta" data-i18n="kpi_wd_meta_pending">Heartbeat —</div>
               </div>
               <svg class="kpi-mini-viz" viewBox="0 0 58 34" aria-hidden="true">
                 <polyline fill="none" stroke="#6E63F5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="2,28 18,24 30,26 44,10 56,6"/>
@@ -356,7 +356,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
               </div>
               <span class="kpi-title" data-i18n="card_tunnel">Tunnel &amp; Public URL</span>
-              <span id="statTunnelModePill" class="kpi-pill purple" style="margin-left:auto">Tunnel</span>
+              <span id="statTunnelModePill" class="kpi-pill purple" style="margin-left:auto" data-i18n="kpi_tunnel_pill">Tunnel</span>
             </div>
             <div class="kpi-body">
               <div class="kpi-main">
@@ -378,13 +378,13 @@
                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L14.3 9.7L22 12L14.3 14.3L12 22L9.7 14.3L2 12L9.7 9.7L12 2Z"/></svg>
               </div>
               <span class="kpi-title" data-i18n="card_autostart">Autostart &amp; Access Scope</span>
-              <span id="statAutoPill" class="kpi-pill rose" style="margin-left:auto">Auto</span>
+              <span id="statAutoPill" class="kpi-pill rose" style="margin-left:auto" data-i18n="kpi_auto_pill">Auto</span>
             </div>
             <div class="kpi-body">
               <div class="kpi-main">
-                <div class="card-val" id="statScope">FULL ACCESS</div>
+                <div class="card-val" id="statScope" data-i18n="kpi_scope_pending">FULL ACCESS</div>
                 <div class="card-meta">
-                  <span class="muted">Active folder &amp; app policy</span>
+                  <span class="muted" data-i18n="kpi_scope_meta">Active folder &amp; app policy</span>
                 </div>
               </div>
               <div class="scope-dots" aria-hidden="true">
@@ -403,9 +403,9 @@
             <div class="panel-head">
               <div>
                 <div class="panel-title" data-i18n="card_cpu_ram">Live CPU &amp; RAM</div>
-                <div class="panel-sub">Sampled every 3s via SSE · last 60 seconds</div>
+                <div class="panel-sub" data-i18n="dash_cpu_sub">Sampled every 3s via SSE · last 60 seconds</div>
               </div>
-              <span class="live-2s-pill"><span class="dot live"></span>Live · 3s</span>
+              <span class="live-2s-pill"><span class="dot live"></span><span data-i18n="dash_live_pill">Live · 3s</span></span>
             </div>
 
             <div class="cpu-ram-inner">
@@ -415,19 +415,19 @@
                     <span class="tele-ico blue" aria-hidden="true">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>
                     </span>
-                    <span>CPU Usage</span>
+                    <span data-i18n="tele_cpu">CPU Usage</span>
                   </div>
-                  <span id="cpuBadge" class="status-pill normal">Normal</span>
+                  <span id="cpuBadge" class="status-pill normal" data-i18n="status_normal">Normal</span>
                 </div>
                 <div class="metric-inline">
                   <div class="metric-big" id="cpuVal">0%</div>
-                  <div class="muted" id="cpuStats">avg 0% · peak 0%</div>
+                  <div class="muted" id="cpuStats" data-i18n="cpu_stats_pending">avg 0% · peak 0%</div>
                 </div>
                 <div class="spark-wrap">
                   <svg id="cpuSpark" class="spark" viewBox="0 0 320 72" preserveAspectRatio="none"></svg>
                   <span class="spark-thresh-lbl">80%</span>
                 </div>
-                <div class="spark-axis"><span>-60s</span><span>now</span></div>
+                <div class="spark-axis"><span data-i18n="axis_60s_ago">-60s</span><span data-i18n="axis_now">now</span></div>
               </div>
 
               <div class="tele-subcard">
@@ -436,9 +436,9 @@
                     <span class="tele-ico purple" aria-hidden="true">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/></svg>
                     </span>
-                    <span>Memory (RAM)</span>
+                    <span data-i18n="tele_ram">Memory (RAM)</span>
                   </div>
-                  <span id="ramBadge" class="status-pill normal">Normal</span>
+                  <span id="ramBadge" class="status-pill normal" data-i18n="status_normal">Normal</span>
                 </div>
                 <div class="metric-inline">
                   <div class="metric-big" id="ramVal">0%</div>
@@ -448,7 +448,7 @@
                   <svg id="ramSpark" class="spark" viewBox="0 0 320 72" preserveAspectRatio="none"></svg>
                   <span class="spark-thresh-lbl">80%</span>
                 </div>
-                <div class="spark-axis"><span>-60s</span><span>now</span></div>
+                <div class="spark-axis"><span data-i18n="axis_60s_ago">-60s</span><span data-i18n="axis_now">now</span></div>
               </div>
             </div>
           </div>
@@ -458,7 +458,7 @@
               <div class="panel-title" data-i18n="card_disk">Disk Storage</div>
               <span class="muted" id="sysTime">—</span>
             </div>
-            <div id="diskList" class="disk-list">Loading...</div>
+            <div id="diskList" class="disk-list" data-i18n="state_loading">Loading...</div>
           </div>
         </div>
 
@@ -475,9 +475,9 @@
               <button id="clearLiveBtn" class="btn-mini" data-i18n="btn_clear">Clear View</button>
             </div>
             <div class="audit-cols-head">
-              <span>Tool / Action</span>
-              <span>Time</span>
-              <span>Detail</span>
+              <span data-i18n="th_tool_action">Tool / Action</span>
+              <span data-i18n="th_time">Time</span>
+              <span data-i18n="th_detail">Detail</span>
             </div>
             <div id="liveLogBox" class="log-box"></div>
           </div>
@@ -485,35 +485,35 @@
           <div class="panel-box">
             <div class="panel-head">
               <div>
-                <div class="panel-title">Quick Controls</div>
-                <div class="panel-sub">Manage approvals &amp; jump to agent modules</div>
+                <div class="panel-title" data-i18n="dash_quick_controls">Quick Controls</div>
+                <div class="panel-sub" data-i18n="dash_quick_sub">Manage approvals &amp; jump to agent modules</div>
               </div>
             </div>
             <div class="qc-search">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input id="quickJumpInput" type="text" placeholder="Run command or jump to tool...">
+              <input id="quickJumpInput" type="text" placeholder="Run command or jump to tool..." data-i18n-placeholder="ph_quick_jump">
             </div>
-            <div id="quickAprSummary" class="qc-pending-line">No pending approval requests</div>
+            <div id="quickAprSummary" class="qc-pending-line" data-i18n="apr_none">No pending approval requests</div>
             <div class="qc-shortcuts">
-              <button type="button" class="qc-btn blue" data-jump-tab="tools" title="Tools Policy">
+              <button type="button" class="qc-btn blue" data-jump-tab="tools" title="Tools Policy" data-i18n-title="tip_qc_tools">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
               </button>
-              <button type="button" class="qc-btn indigo" data-jump-tab="security" title="Security &amp; Undo">
+              <button type="button" class="qc-btn indigo" data-jump-tab="security" title="Security &amp; Undo" data-i18n-title="nav_security">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
               </button>
-              <button type="button" class="qc-btn purple" data-jump-tab="mcpext" title="External MCP">
+              <button type="button" class="qc-btn purple" data-jump-tab="mcpext" title="External MCP" data-i18n-title="nav_mcpext">
                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L14.3 9.7L22 12L14.3 14.3L12 22L9.7 14.3L2 12L9.7 9.7L12 2Z"/></svg>
               </button>
-              <button type="button" class="qc-btn rose" data-jump-tab="gallery" title="Gallery &amp; Jobs">
+              <button type="button" class="qc-btn rose" data-jump-tab="gallery" title="Gallery &amp; Jobs" data-i18n-title="nav_gallery">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
               </button>
-              <button type="button" class="qc-btn neutral" data-jump-tab="logs" title="System Logs">
+              <button type="button" class="qc-btn neutral" data-jump-tab="logs" title="System Logs" data-i18n-title="nav_logs">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
               </button>
             </div>
             <div class="qc-actions">
-              <button type="button" id="quickCheckPubBtn" class="btn ghost">Check Public</button>
-              <button type="button" id="quickAprCtaBtn" class="btn primary">Approvals (0) →</button>
+              <button type="button" id="quickCheckPubBtn" class="btn ghost" data-i18n="btn_check_pub">Check Public</button>
+              <button type="button" id="quickAprCtaBtn" class="btn primary" data-i18n="btn_approvals_cta_idle">Approvals (0) →</button>
             </div>
           </div>
         </div>
@@ -523,19 +523,19 @@
       <section id="tab-approvals" class="tab-panel">
         <div class="panel-box">
           <div class="panel-head">
-            <div class="panel-title">Pending Approval Queue</div>
-            <button id="refreshAprBtn" class="btn-mini">Refresh</button>
+            <div class="panel-title" data-i18n="apr_head">Pending Approval Queue</div>
+            <button id="refreshAprBtn" class="btn-mini" data-i18n="btn_refresh">Refresh</button>
           </div>
           <div id="pendingAprList" class="apr-list">
-            <div class="muted">No pending approval requests.</div>
+            <div class="muted" data-i18n="apr_none_dot">No pending approval requests.</div>
           </div>
         </div>
         <div class="panel-box">
-          <div class="panel-head"><div class="panel-title">Recent Approval History</div></div>
+          <div class="panel-head"><div class="panel-title" data-i18n="apr_hist_head">Recent Approval History</div></div>
           <div class="table-wrap">
             <table class="card-table">
               <thead>
-                <tr><th style="width:165px">Time</th><th style="width:140px">Tool</th><th style="width:100px">Status</th><th>Impact</th></tr>
+                <tr><th style="width:165px" data-i18n="th_time">Time</th><th style="width:140px" data-i18n="th_tool">Tool</th><th style="width:100px" data-i18n="th_status">Status</th><th data-i18n="th_impact">Impact</th></tr>
               </thead>
               <tbody id="aprHistoryBody"></tbody>
             </table>
@@ -548,21 +548,21 @@
         <div class="card">
           <div class="row-between">
             <div>
-              <div class="panel-title">Per-Tool Policy Control <span class="badge ok-bg">Hot-Reload</span></div>
-              <div class="muted" style="margin-top:4px">
+              <div class="panel-title"><span data-i18n="tools_head">Per-Tool Policy Control</span> <span class="badge ok-bg" data-i18n="badge_hot_reload">Hot-Reload</span></div>
+              <div class="muted" style="margin-top:4px" data-i18n-html="tools_policy_hint">
                 Policy <code>deny</code> hides the tool from Gemini's <code>list_tools</code>. Policy <code>ask</code> pauses in Approvals.
               </div>
               <div class="controls" style="margin-top:8px">
-                <span class="muted" style="font-size:0.78rem">Security Profile:</span>
+                <span class="muted" style="font-size:0.78rem" data-i18n="tools_profile_lbl">Security Profile:</span>
                 <select id="toolsProfileSelect" style="width:auto; min-width:170px; padding:4px 8px; font-size:0.8rem"></select>
-                <button type="button" id="toolsProfileApplyBtn" class="btn-mini">Apply Profile</button>
+                <button type="button" id="toolsProfileApplyBtn" class="btn-mini" data-i18n="btn_apply_profile">Apply Profile</button>
               </div>
             </div>
             <div class="controls">
-              <button class="btn-mini" data-preset="all_ask">All Ask</button>
-              <button class="btn-mini" data-preset="read_only">Read-only Only</button>
-              <button class="btn-mini" data-preset="all_allow">All Allow</button>
-              <button class="btn-mini" data-preset="reset">Reset Default</button>
+              <button class="btn-mini" data-preset="all_ask" data-i18n="preset_all_ask">All Ask</button>
+              <button class="btn-mini" data-preset="read_only" data-i18n="preset_read_only">Read-only Only</button>
+              <button class="btn-mini" data-preset="all_allow" data-i18n="preset_all_allow">All Allow</button>
+              <button class="btn-mini" data-preset="reset" data-i18n="preset_reset">Reset Default</button>
             </div>
           </div>
         </div>
@@ -570,12 +570,12 @@
         <div class="panel-box">
           <div class="row-between" style="margin-bottom:12px">
             <div id="toolsCatPills" class="cat-pills" style="margin-bottom:0"></div>
-            <input id="toolsSearch" type="text" placeholder="Filter tools..." style="width:230px">
+            <input id="toolsSearch" type="text" placeholder="Filter tools..." data-i18n-placeholder="ph_filter_tools" style="width:230px">
           </div>
           <div class="table-wrap">
             <table class="card-table">
               <thead>
-                <tr><th>Tool Name</th><th>Category</th><th>Type</th><th>Calls (7d)</th><th style="width:205px">Effective Policy</th></tr>
+                <tr><th data-i18n="th_tool_name">Tool Name</th><th data-i18n="th_category">Category</th><th data-i18n="th_type">Type</th><th data-i18n="th_calls_7d">Calls (7d)</th><th style="width:205px" data-i18n="th_effective_policy">Effective Policy</th></tr>
               </thead>
               <tbody id="toolsBody"></tbody>
             </table>
@@ -588,26 +588,26 @@
         <div class="panel-box">
           <div class="panel-head">
             <div class="panel-title"><span data-i18n="ext_add_head">Add External App MCP Server</span> <code>mcp_servers.json</code></div>
-            <span class="muted">Exposed to Gemini as <code>&lt;id&gt;__&lt;tool&gt;</code></span>
+            <span class="muted" data-i18n-html="ext_exposed_hint">Exposed to Gemini as <code>&lt;id&gt;__&lt;tool&gt;</code></span>
           </div>
           <form id="mcpExtForm" class="form-grid">
             <fieldset>
               <legend data-i18n="ext_leg_id">Identity &amp; Transport</legend>
-              <label>Unique ID (lowercase/digits/underscore) <input id="extId" type="text" placeholder="e.g. obsidian, sqlite_db, blender" required></label>
-              <label>Display Name <input id="extName" type="text" placeholder="e.g. Obsidian Vault" required></label>
-              <label>Transport
+              <label><span data-i18n="ext_id_lbl">Unique ID (lowercase/digits/underscore)</span> <input id="extId" type="text" placeholder="e.g. obsidian, sqlite_db, blender" data-i18n-placeholder="ph_ext_id" required></label>
+              <label><span data-i18n="ext_name_lbl">Display Name</span> <input id="extName" type="text" placeholder="e.g. Obsidian Vault" data-i18n-placeholder="ph_ext_name" required></label>
+              <label><span data-i18n="ext_transport_lbl">Transport</span>
                 <select id="extTransport">
-                  <option value="stdio">stdio (local command: npx / python / uvx)</option>
-                  <option value="http">http (Streamable HTTP URL)</option>
-                  <option value="sse">sse (Legacy SSE URL)</option>
+                  <option value="stdio" data-i18n="ext_opt_stdio">stdio (local command: npx / python / uvx)</option>
+                  <option value="http" data-i18n="ext_opt_http">http (Streamable HTTP URL)</option>
+                  <option value="sse" data-i18n="ext_opt_sse">sse (Legacy SSE URL)</option>
                 </select>
               </label>
             </fieldset>
             <fieldset>
               <legend data-i18n="ext_leg_conn">Connection Details</legend>
-              <label>Command (for stdio) <input id="extCmd" type="text" placeholder="e.g. npx or python"></label>
-              <label>Arguments (space-separated, for stdio) <input id="extArgs" type="text" placeholder="e.g. -y mcp-obsidian C:\Vault"></label>
-              <label>URL (for http / sse) <input id="extUrl" type="text" placeholder="e.g. http://127.0.0.1:8080/mcp"></label>
+              <label><span data-i18n="ext_cmd_lbl">Command (for stdio)</span> <input id="extCmd" type="text" placeholder="e.g. npx or python" data-i18n-placeholder="ph_ext_cmd"></label>
+              <label><span data-i18n="ext_args_lbl">Arguments (space-separated, for stdio)</span> <input id="extArgs" type="text" placeholder="e.g. -y mcp-obsidian C:\Vault" data-i18n-placeholder="ph_ext_args"></label>
+              <label><span data-i18n="ext_url_lbl">URL (for http / sse)</span> <input id="extUrl" type="text" placeholder="e.g. http://127.0.0.1:8080/mcp" data-i18n-placeholder="ph_ext_url"></label>
             </fieldset>
             <div class="form-actions">
               <button type="submit" class="btn primary"><span data-i18n="ext_save_btn">Save MCP Server</span></button>
@@ -622,7 +622,7 @@
           </div>
           <div class="table-wrap">
             <table class="card-table">
-              <thead><tr><th>ID / Name</th><th>Transport</th><th>Target</th><th>Status</th><th style="width:210px">Actions</th></tr></thead>
+              <thead><tr><th data-i18n="th_id_name">ID / Name</th><th data-i18n="th_transport">Transport</th><th data-i18n="th_target">Target</th><th data-i18n="th_status">Status</th><th style="width:210px" data-i18n="th_actions">Actions</th></tr></thead>
               <tbody id="mcpExtBody"></tbody>
             </table>
           </div>
@@ -634,45 +634,45 @@
       <section id="tab-security" class="tab-panel">
         <div id="profilesPanel" class="panel-box">
           <div class="panel-head">
-            <div class="panel-title"><span data-i18n="prof_head">Security &amp; Behavior Profiles</span> <span class="badge ok-bg">Hot-Reload</span></div>
-            <span class="muted">1-click presets combining Access Scope, Tool Policy &amp; Agent Persona</span>
+            <div class="panel-title"><span data-i18n="prof_head">Security &amp; Behavior Profiles</span> <span class="badge ok-bg" data-i18n="badge_hot_reload">Hot-Reload</span></div>
+            <span class="muted" data-i18n="prof_sub">1-click presets combining Access Scope, Tool Policy &amp; Agent Persona</span>
           </div>
           <div id="profilesGrid" class="scope-grid"></div>
           <form id="profileSaveForm" class="filter-bar" style="margin-top:12px">
-            <input id="profNameInput" type="text" placeholder="Custom profile name (e.g. Weekend Lab)" required style="max-width:240px">
-            <input id="profDescInput" type="text" placeholder="Short description (optional)">
+            <input id="profNameInput" type="text" placeholder="Custom profile name (e.g. Weekend Lab)" data-i18n-placeholder="ph_prof_name" required style="max-width:240px">
+            <input id="profDescInput" type="text" placeholder="Short description (optional)" data-i18n-placeholder="ph_prof_desc">
             <button type="submit" class="btn primary" data-i18n="prof_save_btn">Save Current as Profile</button>
           </form>
         </div>
 
         <form id="scopeForm" class="panel-box">
           <div class="panel-head">
-            <div class="panel-title"><span data-i18n="scope_head">Agent Access Scope Mode</span> <span class="badge ok-bg">Hot-Reload</span></div>
+            <div class="panel-title"><span data-i18n="scope_head">Agent Access Scope Mode</span> <span class="badge ok-bg" data-i18n="badge_hot_reload">Hot-Reload</span></div>
             <div class="controls">
-              <label class="switch-row"><input id="scopeRestrictGui" type="checkbox" checked> Block global GUI/system tools outside selected scope</label>
+              <label class="switch-row"><input id="scopeRestrictGui" type="checkbox" checked> <span data-i18n="scope_restrict_gui">Block global GUI/system tools outside selected scope</span></label>
               <button type="submit" class="btn primary"><span data-i18n="scope_save_btn">Save Access Scope</span></button>
             </div>
           </div>
           <div class="scope-grid" id="scopeModes">
-            <label class="scope-opt"><input type="radio" name="scopeMode" value="full" checked> <strong>Full Access</strong><span>All folders &amp; apps (still blocks tokens &amp; System32)</span></label>
-            <label class="scope-opt"><input type="radio" name="scopeMode" value="project"> <strong>Project Folders Only</strong><span>File, Git &amp; shell tools restricted to listed folders</span></label>
-            <label class="scope-opt"><input type="radio" name="scopeMode" value="app"> <strong>Apps Only</strong><span>Only launch/click/control listed applications</span></label>
-            <label class="scope-opt"><input type="radio" name="scopeMode" value="combined"> <strong>Project + Apps</strong><span>Enforce both project folder and app allowlists</span></label>
+            <label class="scope-opt"><input type="radio" name="scopeMode" value="full" checked> <strong data-i18n="scope_full_title">Full Access</strong><span data-i18n="scope_full_desc">All folders &amp; apps (still blocks tokens &amp; System32)</span></label>
+            <label class="scope-opt"><input type="radio" name="scopeMode" value="project"> <strong data-i18n="scope_project_title">Project Folders Only</strong><span data-i18n="scope_project_desc">File, Git &amp; shell tools restricted to listed folders</span></label>
+            <label class="scope-opt"><input type="radio" name="scopeMode" value="app"> <strong data-i18n="scope_app_title">Apps Only</strong><span data-i18n="scope_app_desc">Only launch/click/control listed applications</span></label>
+            <label class="scope-opt"><input type="radio" name="scopeMode" value="combined"> <strong data-i18n="scope_combined_title">Project + Apps</strong><span data-i18n="scope_combined_desc">Enforce both project folder and app allowlists</span></label>
           </div>
           <div class="form-grid" style="margin-top:12px">
             <fieldset>
-              <legend>Allowed Project Folders <code>allowed_projects</code></legend>
-              <label>1 absolute folder path per line
+              <legend><span data-i18n="scope_projects_legend">Allowed Project Folders</span> <code>allowed_projects</code></legend>
+              <label><span data-i18n="scope_projects_hint">1 absolute folder path per line</span>
                 <textarea id="scopeProjects" rows="4" placeholder="C:\Projects\WebApp&#10;C:\Projects\Notes"></textarea>
               </label>
             </fieldset>
             <fieldset>
-              <legend>Allowed Applications <code>allowed_apps</code></legend>
-              <label><span class="lbl-inline">1 app name / exe / window title per line (e.g. <code>notepad</code>, <code>code</code>, <code>chrome</code>)</span>
+              <legend><span data-i18n="scope_apps_legend">Allowed Applications</span> <code>allowed_apps</code></legend>
+              <label><span class="lbl-inline" data-i18n-html="scope_apps_hint">1 app name / exe / window title per line (e.g. <code>notepad</code>, <code>code</code>, <code>chrome</code>)</span>
                 <textarea id="scopeApps" rows="4" placeholder="notepad&#10;code&#10;chrome"></textarea>
               </label>
               <div class="controls">
-                <button type="button" id="detectAppsBtn" class="btn-mini">Detect Open Apps</button>
+                <button type="button" id="detectAppsBtn" class="btn-mini" data-i18n="btn_detect_apps">Detect Open Apps</button>
               </div>
               <div id="openAppsChips" class="chips-wrap"></div>
             </fieldset>
@@ -683,55 +683,55 @@
           <div style="display:flex; flex-direction:column; gap:16px">
             <form id="securityForm" class="panel-box form-grid">
               <div class="form-actions row-between" style="margin-bottom:4px">
-                <div class="panel-title">Guardrails &amp; Rate Limits <span class="badge ok-bg">Hot-Reload</span></div>
+                <div class="panel-title"><span data-i18n="sec_head">Guardrails &amp; Rate Limits</span> <span class="badge ok-bg" data-i18n="badge_hot_reload">Hot-Reload</span></div>
                 <button type="submit" class="btn primary"><span data-i18n="sec_save_btn">Save Guardrails</span></button>
               </div>
               <fieldset>
-                <legend>Path Allowlist &amp; Denylist</legend>
-                <div class="muted" style="font-size:0.74rem; margin-top:-2px; margin-bottom:6px">
+                <legend data-i18n="sec_path_legend">Path Allowlist &amp; Denylist</legend>
+                <div class="muted" style="font-size:0.74rem; margin-top:-2px; margin-bottom:6px" data-i18n-html="sec_path_hint">
                   Global file filter checked <strong>in addition</strong> to <code>Allowed Project Folders</code>. Leave empty if you already use <strong>Project Folders Only</strong> mode.
                 </div>
-                <label>Path Allowlist (1 folder per line)
+                <label><span data-i18n="sec_allowlist_lbl">Path Allowlist (1 folder per line)</span>
                   <textarea id="secAllowlist" rows="3" placeholder="C:\Projects\MyApp&#10;C:\Users\YourName\Documents"></textarea>
                 </label>
-                <label>Path Denylist
+                <label><span data-i18n="sec_denylist_lbl">Path Denylist</span>
                   <textarea id="secDenylist" rows="4"></textarea>
                 </label>
               </fieldset>
               <fieldset>
-                <legend>Command Denylist &amp; Rate Limit</legend>
-                <label>Command Denylist Regex
+                <legend data-i18n="sec_cmd_legend">Command Denylist &amp; Rate Limit</legend>
+                <label><span data-i18n="sec_cmd_lbl">Command Denylist Regex</span>
                   <textarea id="secCmdDeny" rows="3"></textarea>
                 </label>
                 <div class="inline-3">
-                  <label>Max / Min <input id="rlMin" type="number" min="0"></label>
-                  <label>Max / Hour <input id="rlHour" type="number" min="0"></label>
-                  <label>Max / Day <input id="rlDay" type="number" min="0"></label>
+                  <label><span data-i18n="sec_rl_min">Max / Min</span> <input id="rlMin" type="number" min="0"></label>
+                  <label><span data-i18n="sec_rl_hour">Max / Hour</span> <input id="rlHour" type="number" min="0"></label>
+                  <label><span data-i18n="sec_rl_day">Max / Day</span> <input id="rlDay" type="number" min="0"></label>
                 </div>
                 <div class="inline-2">
-                  <label>Approval Timeout (sec) <input id="secAprTimeout" type="number" min="10"></label>
-                  <label>Max Undo Snapshots <input id="secUndoMax" type="number" min="1" max="200"></label>
+                  <label><span data-i18n="sec_apr_timeout">Approval Timeout (sec)</span> <input id="secAprTimeout" type="number" min="10"></label>
+                  <label><span data-i18n="sec_undo_max">Max Undo Snapshots</span> <input id="secUndoMax" type="number" min="1" max="200"></label>
                 </div>
-                <label class="check-row"><input id="secReqApr" type="checkbox"> Require approval for all destructive tools</label>
-                <label class="check-row"><input id="secUndoEnabled" type="checkbox"> Enable Undo Stack (pre-mutation snapshots)</label>
+                <label class="check-row"><input id="secReqApr" type="checkbox"> <span data-i18n="sec_req_approval">Require approval for all destructive tools</span></label>
+                <label class="check-row"><input id="secUndoEnabled" type="checkbox"> <span data-i18n="sec_undo_enabled">Enable Undo Stack (pre-mutation snapshots)</span></label>
               </fieldset>
             </form>
 
             <div class="panel-box">
               <div class="panel-head">
-                <div class="panel-title">Dashboard TOTP 2FA <span id="totpStatusBadge" class="badge">DISABLED</span></div>
+                <div class="panel-title"><span data-i18n="totp_head">Dashboard TOTP 2FA</span> <span id="totpStatusBadge" class="badge" data-i18n="status_disabled">DISABLED</span></div>
                 <div class="controls">
-                  <button type="button" id="totpSetupBtn" class="btn primary">Setup TOTP</button>
-                  <button type="button" id="totpDisableBtn" class="btn ghost">Disable TOTP</button>
+                  <button type="button" id="totpSetupBtn" class="btn primary" data-i18n="btn_totp_setup">Setup TOTP</button>
+                  <button type="button" id="totpDisableBtn" class="btn ghost" data-i18n="btn_totp_disable">Disable TOTP</button>
                 </div>
               </div>
-              <div class="muted">Optional: require a 6-digit authenticator code (Google Authenticator / Aegis / Authy) when signing in.</div>
+              <div class="muted" data-i18n="totp_hint">Optional: require a 6-digit authenticator code (Google Authenticator / Aegis / Authy) when signing in.</div>
               <div id="totpSetupBox" class="hidden" style="margin-top:10px">
-                <div class="muted">Base32 Secret: <code id="totpSecretVal"></code></div>
-                <div class="muted" style="margin:6px 0; word-break:break-all">URI: <code id="totpUriVal"></code></div>
+                <div class="muted"><span data-i18n="totp_secret_lbl">Base32 Secret:</span> <code id="totpSecretVal"></code></div>
+                <div class="muted" style="margin:6px 0; word-break:break-all"><span data-i18n="totp_uri_lbl">URI:</span> <code id="totpUriVal"></code></div>
                 <div class="filter-bar" style="margin-top:8px">
-                  <input id="totpVerifyInput" type="text" maxlength="6" placeholder="Enter 6-digit code to verify">
-                  <button type="button" id="totpEnableBtn" class="btn ok">Enable</button>
+                  <input id="totpVerifyInput" type="text" maxlength="6" placeholder="Enter 6-digit code to verify" data-i18n-placeholder="ph_totp_verify">
+                  <button type="button" id="totpEnableBtn" class="btn ok" data-i18n="btn_enable">Enable</button>
                 </div>
               </div>
             </div>
@@ -739,13 +739,13 @@
 
           <div class="panel-box">
             <div class="panel-head">
-              <div class="panel-title">Undo Stack (Pre-Mutation Snapshots)</div>
-              <button id="refreshUndoBtn" class="btn-mini">Refresh</button>
+              <div class="panel-title" data-i18n="undo_head">Undo Stack (Pre-Mutation Snapshots)</div>
+              <button id="refreshUndoBtn" class="btn-mini" data-i18n="btn_refresh">Refresh</button>
             </div>
             <div class="table-wrap" style="max-height:360px">
               <table class="card-table">
                 <thead>
-                  <tr><th>Time</th><th>Action</th><th>Path</th><th style="width:135px">Actions</th></tr>
+                  <tr><th data-i18n="th_time">Time</th><th data-i18n="th_action">Action</th><th data-i18n="th_path">Path</th><th style="width:135px" data-i18n="th_actions">Actions</th></tr>
                 </thead>
                 <tbody id="undoBody"></tbody>
               </table>
@@ -759,21 +759,21 @@
       <section id="tab-gallery" class="tab-panel">
         <div class="panel-box">
           <div class="panel-head">
-            <div class="panel-title">Screenshot Gallery <code>shots/</code></div>
-            <button id="refreshShotsBtn" class="btn-mini">Refresh</button>
+            <div class="panel-title"><span data-i18n="gal_head">Screenshot Gallery</span> <code>shots/</code></div>
+            <button id="refreshShotsBtn" class="btn-mini" data-i18n="btn_refresh">Refresh</button>
           </div>
-          <div id="shotsGrid" class="shots-grid">Loading...</div>
+          <div id="shotsGrid" class="shots-grid" data-i18n="state_loading">Loading...</div>
         </div>
 
         <div class="grid-2">
           <div class="panel-box">
             <div class="panel-head">
-              <div class="panel-title">Background Jobs</div>
-              <button id="refreshJobsBtn" class="btn-mini">Refresh</button>
+              <div class="panel-title" data-i18n="jobs_head">Background Jobs</div>
+              <button id="refreshJobsBtn" class="btn-mini" data-i18n="btn_refresh">Refresh</button>
             </div>
             <div class="table-wrap" style="max-height:280px">
               <table class="card-table">
-                <thead><tr><th>Job</th><th>Status</th><th>Actions</th></tr></thead>
+                <thead><tr><th data-i18n="th_job">Job</th><th data-i18n="th_status">Status</th><th data-i18n="th_actions">Actions</th></tr></thead>
                 <tbody id="jobsBody"></tbody>
               </table>
             </div>
@@ -782,12 +782,12 @@
 
           <div class="panel-box">
             <div class="panel-head">
-              <div class="panel-title">Recent Commands + Re-Run</div>
-              <button id="refreshCmdsBtn" class="btn-mini">Refresh</button>
+              <div class="panel-title" data-i18n="cmds_head">Recent Commands + Re-Run</div>
+              <button id="refreshCmdsBtn" class="btn-mini" data-i18n="btn_refresh">Refresh</button>
             </div>
             <div class="table-wrap" style="max-height:320px">
               <table class="card-table">
-                <thead><tr><th>Time</th><th>Command</th><th style="width:90px">Action</th></tr></thead>
+                <thead><tr><th data-i18n="th_time">Time</th><th data-i18n="th_command">Command</th><th style="width:90px" data-i18n="th_action">Action</th></tr></thead>
                 <tbody id="cmdsBody"></tbody>
               </table>
             </div>
@@ -799,49 +799,49 @@
       <section id="tab-prompts" class="tab-panel">
         <div class="grid-2">
           <div class="panel-box">
-            <div class="panel-head"><div class="panel-title">Prompt Library <code>prompts.json</code></div></div>
-            <p class="muted" style="margin:0 0 10px">Saved prompts here are searchable by Gemini via <code>prompt_list</code> and <code>prompt_get</code> (catalog metadata is also included in <code>agent_bootstrap</code>).</p>
+            <div class="panel-head"><div class="panel-title"><span data-i18n="prm_head">Prompt Library</span> <code>prompts.json</code></div></div>
+            <p class="muted" style="margin:0 0 10px" data-i18n-html="prm_hint">Saved prompts here are searchable by Gemini via <code>prompt_list</code> and <code>prompt_get</code> (catalog metadata is also included in <code>agent_bootstrap</code>).</p>
             <form id="promptForm" class="stack-form">
-              <input id="prmTitle" type="text" placeholder="Prompt title (e.g. Daily Disk Health Check)" required>
-              <input id="prmTags" type="text" placeholder="Comma-separated tags (optional)">
-              <textarea id="prmText" rows="3" placeholder="Reusable prompt text..." required></textarea>
-              <button type="submit" class="btn primary">Save Prompt</button>
+              <input id="prmTitle" type="text" placeholder="Prompt title (e.g. Daily Disk Health Check)" data-i18n-placeholder="ph_prm_title" required>
+              <input id="prmTags" type="text" placeholder="Comma-separated tags (optional)" data-i18n-placeholder="ph_prm_tags">
+              <textarea id="prmText" rows="3" placeholder="Reusable prompt text..." data-i18n-placeholder="ph_prm_text" required></textarea>
+              <button type="submit" class="btn primary" data-i18n="btn_save_prompt">Save Prompt</button>
             </form>
             <div id="promptsList" class="apr-list" style="margin-top:14px"></div>
           </div>
 
           <div class="panel-box">
             <div class="panel-head">
-              <div class="panel-title">Persistent Gemini Memory <code>memory.md</code></div>
-              <button id="exportObsidianBtn" class="btn-mini">Export Session Markdown</button>
+              <div class="panel-title"><span data-i18n="mem_head">Persistent Gemini Memory</span> <code>memory.md</code></div>
+              <button id="exportObsidianBtn" class="btn-mini" data-i18n="btn_export_md">Export Session Markdown</button>
             </div>
-            <p class="muted" style="margin:0 0 10px">Shared storage with <code>memory_read</code>, <code>memory_write</code>, and the bootstrap summary in <code>agent_bootstrap</code>.</p>
-            <textarea id="memoryText" rows="14" style="width:100%" placeholder="Store project locations, preferences, and rules for Gemini across sessions..."></textarea>
+            <p class="muted" style="margin:0 0 10px" data-i18n-html="mem_hint">Shared storage with <code>memory_read</code>, <code>memory_write</code>, and the bootstrap summary in <code>agent_bootstrap</code>.</p>
+            <textarea id="memoryText" rows="14" style="width:100%" placeholder="Store project locations, preferences, and rules for Gemini across sessions..." data-i18n-placeholder="ph_memory"></textarea>
             <div class="controls" style="margin-top:10px">
-              <button id="saveMemoryBtn" class="btn primary">Save Memory</button>
-              <button id="reloadMemoryBtn" class="btn ghost">Reload</button>
+              <button id="saveMemoryBtn" class="btn primary" data-i18n="btn_save_memory">Save Memory</button>
+              <button id="reloadMemoryBtn" class="btn ghost" data-i18n="btn_reload">Reload</button>
             </div>
           </div>
         </div>
 
         <div class="panel-box" style="margin-top:16px">
           <div class="panel-head">
-            <div class="panel-title">Agentic Brain <code>AGENT_RULES.md</code> <span class="badge ok-bg" id="agentPersonaBadge">coding</span></div>
+            <div class="panel-title"><span data-i18n="brain_head">Agentic Brain</span> <code>AGENT_RULES.md</code> <span class="badge ok-bg" id="agentPersonaBadge">coding</span></div>
             <div class="controls" style="margin:0">
               <select id="agentPersonaSelect">
-                <option value="coding">Senior Software Engineer</option>
-                <option value="assistant">Personal PC Assistant</option>
-                <option value="obsidian">Obsidian Knowledge Curator</option>
-                <option value="custom">Custom Rules</option>
+                <option value="coding" data-i18n="persona_coding">Senior Software Engineer</option>
+                <option value="assistant" data-i18n="persona_assistant">Personal PC Assistant</option>
+                <option value="obsidian" data-i18n="persona_obsidian">Obsidian Knowledge Curator</option>
+                <option value="custom" data-i18n="persona_custom">Custom Rules</option>
               </select>
-              <button type="button" id="applyPersonaBtn" class="btn-mini">Apply Persona</button>
+              <button type="button" id="applyPersonaBtn" class="btn-mini" data-i18n="btn_apply_persona">Apply Persona</button>
             </div>
           </div>
-          <p class="muted" style="margin:0 0 10px">Saved to <code>AGENT_RULES.md</code> and delivered to Gemini Web when calling <code>agent_bootstrap</code> (also exposed at <code>pc://agent/rules</code> and MCP server instructions for clients that support them).</p>
-          <textarea id="agentRulesText" rows="10" style="width:100%" placeholder="Write behavioral instructions for the AI Agent..."></textarea>
+          <p class="muted" style="margin:0 0 10px" data-i18n-html="brain_hint">Saved to <code>AGENT_RULES.md</code> and delivered to Gemini Web when calling <code>agent_bootstrap</code> (also exposed at <code>pc://agent/rules</code> and MCP server instructions for clients that support them).</p>
+          <textarea id="agentRulesText" rows="10" style="width:100%" placeholder="Write behavioral instructions for the AI Agent..." data-i18n-placeholder="ph_agent_rules"></textarea>
           <div class="controls" style="margin-top:10px">
-            <button type="button" id="saveRulesBtn" class="btn primary">Save Rules</button>
-            <button type="button" id="reloadRulesBtn" class="btn ghost">Reload</button>
+            <button type="button" id="saveRulesBtn" class="btn primary" data-i18n="btn_save_rules">Save Rules</button>
+            <button type="button" id="reloadRulesBtn" class="btn ghost" data-i18n="btn_reload">Reload</button>
           </div>
         </div>
       </section>
@@ -849,26 +849,26 @@
       <!-- TAB: SCHEDULED TASKS -->
       <section id="tab-tasks" class="tab-panel">
         <div class="panel-box">
-          <div class="panel-head"><div class="panel-title">Add Local Scheduled Task <code>tasks.json</code></div></div>
+          <div class="panel-head"><div class="panel-title"><span data-i18n="tsk_add_head">Add Local Scheduled Task</span> <code>tasks.json</code></div></div>
           <form id="taskForm" class="filter-bar" style="margin-bottom:0">
-            <input id="tskName" type="text" placeholder="Task name" required>
-            <input id="tskCmd" type="text" placeholder="Shell command (PowerShell / Bash)" required style="flex:2">
+            <input id="tskName" type="text" placeholder="Task name" data-i18n-placeholder="ph_tsk_name" required>
+            <input id="tskCmd" type="text" placeholder="Shell command (PowerShell / Bash)" data-i18n-placeholder="ph_tsk_cmd" required style="flex:2">
             <select id="tskType">
-              <option value="interval">Interval (minutes)</option>
-              <option value="daily">Daily (HH:MM)</option>
+              <option value="interval" data-i18n="tsk_opt_interval">Interval (minutes)</option>
+              <option value="daily" data-i18n="tsk_opt_daily">Daily (HH:MM)</option>
             </select>
-            <input id="tskVal" type="text" value="60" style="width:95px" title="Minutes or HH:MM">
-            <button type="submit" class="btn primary">Add</button>
+            <input id="tskVal" type="text" value="60" style="width:95px" title="Minutes or HH:MM" data-i18n-title="tip_tsk_val">
+            <button type="submit" class="btn primary" data-i18n="btn_add">Add</button>
           </form>
         </div>
         <div class="panel-box">
           <div class="panel-head">
-            <div class="panel-title">Scheduled Tasks List</div>
-            <button id="refreshTasksBtn" class="btn-mini">Refresh</button>
+            <div class="panel-title" data-i18n="tsk_list_head">Scheduled Tasks List</div>
+            <button id="refreshTasksBtn" class="btn-mini" data-i18n="btn_refresh">Refresh</button>
           </div>
           <div class="table-wrap">
             <table class="card-table">
-              <thead><tr><th>Name</th><th>Schedule</th><th>Command</th><th>Last Run</th><th>Actions</th></tr></thead>
+              <thead><tr><th data-i18n="th_name">Name</th><th data-i18n="th_schedule">Schedule</th><th data-i18n="th_command">Command</th><th data-i18n="th_last_run">Last Run</th><th data-i18n="th_actions">Actions</th></tr></thead>
               <tbody id="tasksBody"></tbody>
             </table>
           </div>
@@ -878,75 +878,75 @@
       <!-- TAB 5: SETTINGS -->
       <section id="tab-settings" class="tab-panel">
         <div id="restartBanner" class="banner hidden">
-          <span>Changes to <strong>Restart Required</strong> fields were saved. Click <strong>Restart</strong> to apply.</span>
-          <button class="btn warn" data-ctrl="restart">Restart Now</button>
+          <span data-i18n-html="set_restart_banner">Changes to <strong>Restart Required</strong> fields were saved. Click <strong>Restart</strong> to apply.</span>
+          <button class="btn warn" data-ctrl="restart" data-i18n="btn_restart_now">Restart Now</button>
         </div>
 
         <form id="settingsForm" class="panel-box form-grid">
           <fieldset>
-            <legend>Server <span class="badge warn-bg">Restart Required</span></legend>
-            <label>Node Name (blank = OS default) <input name="server.name" type="text" placeholder="WindowsPCAgent / LinuxPCAgent / MacOSPCAgent"></label>
-            <label>Host <input name="server.host" type="text"></label>
-            <label>MCP Port <input name="server.port" type="number" min="1024" max="65535"></label>
-            <label>Session Idle Timeout (sec) <input name="server.session_idle_timeout" type="number" min="60"></label>
-            <label>Max Output Chars <input name="server.max_output_chars" type="number" min="1000"></label>
+            <legend><span data-i18n="set_srv_legend">Server</span> <span class="badge warn-bg" data-i18n="badge_restart_required">Restart Required</span></legend>
+            <label><span data-i18n="set_node_name">Node Name (blank = OS default)</span> <input name="server.name" type="text" placeholder="WindowsPCAgent / LinuxPCAgent / MacOSPCAgent"></label>
+            <label><span data-i18n="set_host">Host</span> <input name="server.host" type="text"></label>
+            <label><span data-i18n="set_mcp_port">MCP Port</span> <input name="server.port" type="number" min="1024" max="65535"></label>
+            <label><span data-i18n="set_idle_timeout">Session Idle Timeout (sec)</span> <input name="server.session_idle_timeout" type="number" min="60"></label>
+            <label><span data-i18n="set_max_output">Max Output Chars</span> <input name="server.max_output_chars" type="number" min="1000"></label>
           </fieldset>
 
           <fieldset>
-            <legend>Tunnel <span class="badge warn-bg">Restart Required</span></legend>
-            <label>Mode
+            <legend><span data-i18n="set_tunnel_legend">Tunnel</span> <span class="badge warn-bg" data-i18n="badge_restart_required">Restart Required</span></legend>
+            <label><span data-i18n="set_tunnel_mode">Mode</span>
               <select name="tunnel.mode">
-                <option value="tailscale">tailscale (permanent URL)</option>
-                <option value="cloudflare">cloudflare (quick tunnel)</option>
-                <option value="none">none (local only)</option>
+                <option value="tailscale" data-i18n="set_mode_tailscale">tailscale (permanent URL)</option>
+                <option value="cloudflare" data-i18n="set_mode_cloudflare">cloudflare (quick tunnel)</option>
+                <option value="none" data-i18n="set_mode_none">none (local only)</option>
               </select>
             </label>
-            <label>Target Port <input name="tunnel.target_port" type="number" min="1024" max="65535"></label>
-            <label>Expose
+            <label><span data-i18n="set_target_port">Target Port</span> <input name="tunnel.target_port" type="number" min="1024" max="65535"></label>
+            <label><span data-i18n="set_expose">Expose</span>
               <select name="tunnel.expose">
-                <option value="public">public (Tailscale Funnel)</option>
-                <option value="private">private (Tailscale Serve)</option>
+                <option value="public" data-i18n="set_expose_public">public (Tailscale Funnel)</option>
+                <option value="private" data-i18n="set_expose_private">private (Tailscale Serve)</option>
               </select>
             </label>
-            <label>HTTPS Port
+            <label><span data-i18n="set_https_port">HTTPS Port</span>
               <select name="tunnel.https_port">
-                <option value="443">443 (default)</option>
+                <option value="443" data-i18n="set_port_default">443 (default)</option>
                 <option value="8443">8443</option>
                 <option value="10000">10000</option>
               </select>
             </label>
-            <label class="check-row"><input name="tunnel.force_overwrite" type="checkbox"> Force overwrite conflicting Tailscale port (off by default to protect other services)</label>
+            <label class="check-row"><input name="tunnel.force_overwrite" type="checkbox"> <span data-i18n="set_force_overwrite">Force overwrite conflicting Tailscale port (off by default to protect other services)</span></label>
             <div style="margin-top:8px">
-              <button type="button" id="refreshTsStatusBtn" class="btn ghost btn-sm">Check Tailscale Ports</button>
-              <div id="tsPortStatusBox" class="muted" style="margin-top:6px;font-size:12px">Click "Check Tailscale Ports" to inspect active Serve/Funnel mappings.</div>
+              <button type="button" id="refreshTsStatusBtn" class="btn ghost btn-sm" data-i18n="btn_check_ts_ports">Check Tailscale Ports</button>
+              <div id="tsPortStatusBox" class="muted" style="margin-top:6px;font-size:12px" data-i18n="set_ts_hint">Click "Check Tailscale Ports" to inspect active Serve/Funnel mappings.</div>
             </div>
           </fieldset>
 
           <fieldset>
-            <legend>Admin Dashboard</legend>
-            <label>Bind Host (locked) <input name="admin.host" type="text" readonly></label>
-            <label>Admin Port <span class="badge warn-bg">Restart</span> <input name="admin.port" type="number" min="1024" max="65535"></label>
-            <label>Auto-Lock Idle Timeout (min) <input name="admin.session_minutes" type="number" min="5"></label>
+            <legend data-i18n="set_admin_legend">Admin Dashboard</legend>
+            <label><span data-i18n="set_bind_host">Bind Host (locked)</span> <input name="admin.host" type="text" readonly></label>
+            <label><span data-i18n="set_admin_port">Admin Port</span> <span class="badge warn-bg" data-i18n="badge_restart">Restart</span> <input name="admin.port" type="number" min="1024" max="65535"></label>
+            <label><span data-i18n="set_autolock">Auto-Lock Idle Timeout (min)</span> <input name="admin.session_minutes" type="number" min="5"></label>
           </fieldset>
 
           <fieldset>
-            <legend>Logging &amp; Default Policy <span class="badge ok-bg">Hot-Reload</span></legend>
-            <label>Default Policy
+            <legend><span data-i18n="set_log_legend">Logging &amp; Default Policy</span> <span class="badge ok-bg" data-i18n="badge_hot_reload">Hot-Reload</span></legend>
+            <label><span data-i18n="set_default_policy">Default Policy</span>
               <select name="security.default_policy">
                 <option value="allow">allow</option>
                 <option value="ask">ask</option>
                 <option value="deny">deny</option>
               </select>
             </label>
-            <label>Audit Max Bytes <input name="logging.audit_max_bytes" type="number" min="1048576"></label>
-            <label class="check-row"><input name="logging.record_tool_args" type="checkbox"> Record tool arguments</label>
-            <label class="check-row"><input name="logging.record_duration" type="checkbox"> Record execution duration</label>
+            <label><span data-i18n="set_audit_max">Audit Max Bytes</span> <input name="logging.audit_max_bytes" type="number" min="1048576"></label>
+            <label class="check-row"><input name="logging.record_tool_args" type="checkbox"> <span data-i18n="set_record_args">Record tool arguments</span></label>
+            <label class="check-row"><input name="logging.record_duration" type="checkbox"> <span data-i18n="set_record_duration">Record execution duration</span></label>
           </fieldset>
 
           <fieldset>
-            <legend>Obsidian &amp; Agent Brain <span class="badge ok-bg">Hot-Reload</span></legend>
-            <label>Obsidian Vault Directory <input name="features.obsidian_vault_dir" type="text" placeholder="D:\Obsidian\MyVault or /home/user/Vault"></label>
-            <label>Obsidian Export Directory (optional) <input name="features.obsidian_export_dir" type="text" placeholder="Leave blank for logs/obsidian"></label>
+            <legend><span data-i18n="set_obsidian_legend">Obsidian &amp; Agent Brain</span> <span class="badge ok-bg" data-i18n="badge_hot_reload">Hot-Reload</span></legend>
+            <label><span data-i18n="set_vault_dir">Obsidian Vault Directory</span> <input name="features.obsidian_vault_dir" type="text" placeholder="D:\Obsidian\MyVault or /home/user/Vault" data-i18n-placeholder="ph_vault_dir"></label>
+            <label><span data-i18n="set_export_dir">Obsidian Export Directory (optional)</span> <input name="features.obsidian_export_dir" type="text" placeholder="Leave blank for logs/obsidian" data-i18n-placeholder="ph_export_dir"></label>
           </fieldset>
 
           <div class="form-actions">
@@ -960,17 +960,17 @@
       <section id="tab-audit" class="tab-panel">
         <div class="panel-box">
           <div class="filter-bar">
-            <input id="auditQuery" type="text" placeholder="Search text / command / path...">
-            <select id="auditTool"><option value="">All tools</option></select>
+            <input id="auditQuery" type="text" placeholder="Search text / command / path..." data-i18n-placeholder="ph_audit_query">
+            <select id="auditTool"><option value="" data-i18n="audit_all_tools">All tools</option></select>
             <input id="auditLimit" type="number" value="200" min="10" max="2000" style="width:95px">
-            <button id="auditSearchBtn" class="btn primary">Filter</button>
-            <button id="exportJsonBtn" class="btn ghost">Export JSON</button>
-            <button id="exportCsvBtn" class="btn ghost">Export CSV</button>
+            <button id="auditSearchBtn" class="btn primary" data-i18n="btn_filter">Filter</button>
+            <button id="exportJsonBtn" class="btn ghost" data-i18n="btn_export_json">Export JSON</button>
+            <button id="exportCsvBtn" class="btn ghost" data-i18n="btn_export_csv">Export CSV</button>
           </div>
           <div class="table-wrap">
             <table class="card-table">
               <thead>
-                <tr><th style="width:170px">Time</th><th style="width:170px">Tool</th><th>Detail</th></tr>
+                <tr><th style="width:170px" data-i18n="th_time">Time</th><th style="width:170px" data-i18n="th_tool">Tool</th><th data-i18n="th_detail">Detail</th></tr>
               </thead>
               <tbody id="auditBody"></tbody>
             </table>
@@ -993,35 +993,35 @@
               <option value="actions.log">actions.log</option>
             </select>
             <input id="logLinesInput" type="number" value="150" min="20" max="2000" style="width:95px">
-            <button id="logRefreshBtn" class="btn primary">Reload</button>
+            <button id="logRefreshBtn" class="btn primary" data-i18n="btn_reload">Reload</button>
           </div>
-          <pre id="sysLogPre" class="log-pre">Loading...</pre>
+          <pre id="sysLogPre" class="log-pre" data-i18n="state_loading">Loading...</pre>
         </div>
       </section>
     </main>
 
     <!-- MOBILE BOTTOM NAVIGATION -->
-    <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Mobile navigation">
+    <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Mobile navigation" data-i18n-aria-label="a11y_mobile_nav">
       <button type="button" class="mob-nav-btn active" data-tab="dashboard">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-        <span>Home</span>
+        <span data-i18n="mob_home">Home</span>
       </button>
       <button type="button" class="mob-nav-btn" data-tab="approvals">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         <span id="mobAprBadge" class="mob-badge hidden">0</span>
-        <span>Approvals</span>
+        <span data-i18n="nav_approvals">Approvals</span>
       </button>
       <button type="button" class="mob-nav-btn" data-tab="tools">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-        <span>Tools</span>
+        <span data-i18n="nav_tools">Tools</span>
       </button>
       <button type="button" class="mob-nav-btn" data-tab="security">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <span>Security</span>
+        <span data-i18n="mob_security">Security</span>
       </button>
       <button type="button" class="mob-nav-btn" data-tab="logs">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-        <span>Logs</span>
+        <span data-i18n="mob_logs">Logs</span>
       </button>
     </nav>
   </div>

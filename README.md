@@ -4,6 +4,8 @@
 
 # Gemini Web → PC Agent (Windows, Linux & macOS)
 
+> **中文用户**：macOS 完整安装、后台配置与接入指南请见 [docs/MACOS_GUIDE.md](docs/MACOS_GUIDE.md)。
+
 An **MCP (Model Context Protocol) server + offline-first Local Admin Dashboard** that lets **Gemini Web** (`gemini.google.com`) safely control your Windows PC, Linux machine, or Mac: run shell commands, edit files, inspect UI, automate browsers, manage Git repositories, and bridge external MCP servers — all protected by granular security guardrails.
 
 ```
@@ -24,7 +26,7 @@ Windows 10/11, Linux Desktop/Headless, macOS + External MCP Hub (mcp_servers.jso
 ## Key Features
 
 - **61 Built-in MCP Tools + 4 Resources + 3 Prompts**:
-  - **Shell & Background Jobs**: `run_command` (PowerShell/cmd on Windows; bash/sh on Linux and macOS), `start_job`, `get_job_output`, `list_jobs`, `stop_job`
+  - **Shell & Background Jobs**: `run_command` (PowerShell/cmd on Windows; `zsh`/`bash`/`sh` on macOS; `bash`/`sh` on Linux), `start_job`, `get_job_output`, `list_jobs`, `stop_job`
   - **Files & Images**: `read_file` (line ranges + mtime cache), `edit_file` (partial patch), `write_file`, `read_image`, `list_directory`, `search_files`, `delete_path`, `move_path`
   - **Screen & UI Automation**: `take_screenshot` (multi-monitor, region, window, coordinate grid overlay, JPEG/resize), `get_screen_info`, `inspect_ui` *(Windows-only)*, `click_element` *(Windows-only)*
   - **Mouse, Keyboard & Window Control**: `mouse_*`, `type_text`, `press_key`, `clipboard`, `clipboard_history`, `clipboard_image`, `list_windows`, `focus_window`, `close_window`, `wait_for_window`, `sleep_seconds`, `resize_move_window`, `set_window_state`
@@ -44,7 +46,7 @@ Windows 10/11, Linux Desktop/Headless, macOS + External MCP Hub (mcp_servers.jso
   - **Live Approval Queue**: Tools set to `ask` pause and show an impact card in the Dashboard for 1-click Approve/Deny.
   - **Undo Stack + Diff Viewer**: Automatic snapshots before `write_file`/`edit_file`/`delete_path`/`move_path` with 1-click restore.
   - **Hardening**: Separate MCP & Admin tokens, constant-time verification, CSRF protection, optional TOTP 2FA, sliding-window rate limiter, command regex denylist, shared secret & API-key pattern redaction/write-blocking across `memory_*`, `agent_bootstrap`, `prompt_*`, and shell stdout, plus **Emergency Kill**.
-- **Offline-First Local Admin Dashboard (`http://127.0.0.1:8768`)**: Zero npm/CDN dependencies, **Update Notification Banner** (`GET /api/update/check`), **Dark & Light theme toggle**, **5-language switcher** (`English`, `Bahasa Indonesia`, `中文`, `日本語`, `Español`), configurable persistent login duration (`2h`–`30d`), SSE live status & audit log stream, CPU/RAM/Disk sparklines, OS login autostart ON/OFF toggle (Windows Startup / Linux systemd or XDG / macOS launchd), screenshot gallery, prompt library, persistent `memory.md` & `AGENT_RULES.md` editors, and local scheduled tasks.
+- **Offline-First Local Admin Dashboard (`http://127.0.0.1:8768`)**: Zero npm/CDN dependencies, **Update Notification Banner** (`GET /api/update/check`), **Dark & Light theme toggle**, **5-language switcher** (`English`, `Bahasa Indonesia`, full Simplified Chinese `中文` localization, `日本語`, `Español`), configurable persistent login duration (`2h`–`30d`), SSE live status & audit log stream, CPU/RAM/Disk sparklines, OS login autostart ON/OFF toggle (Windows Startup / Linux systemd or XDG / macOS launchd), screenshot gallery, prompt library, persistent `memory.md` & `AGENT_RULES.md` editors, and local scheduled tasks.
 
 ---
 
@@ -152,6 +154,8 @@ chmod +x setup.sh start.sh new-token.sh
 
 ## Quick Start (macOS — Apple Silicon / Intel)
 
+> 中文详细教程请见 [docs/MACOS_GUIDE.md](docs/MACOS_GUIDE.md)。
+
 ### 1. Prerequisites & Setup
 
 - **Python 3.11 – 3.14**, including `venv` and `ensurepip`, from [python.org](https://www.python.org/downloads/macos/) or Homebrew (`brew install python`). The setup uses an isolated `.venv`, not Apple's system Python.
@@ -183,7 +187,7 @@ For Tailscale, [install the macOS app](https://tailscale.com/download/mac), open
 ./start.sh --doctor            # read-only checks, including macOS tool/TCC guidance
 ./start.sh --doctor --json
 ```
-Open **`http://127.0.0.1:8768`**, log in with `admin-token.txt`, and connect Gemini Web using the MCP URL in `public-url.txt` (also copied using `pbcopy` when a tunnel URL is available). The default node name is **`MacOSPCAgent`**; override `server.name` in Settings if desired.
+Open **`http://127.0.0.1:8768`**, log in with `admin-token.txt`, configure at least one allowed project folder and a security preset (e.g. `read_only` or `safe_coding` — fresh installs default to deny-all `0 Tools` for safety), and connect Gemini Web using the MCP URL in `public-url.txt` (also copied using `pbcopy` when a tunnel URL is available). The default node name is **`MacOSPCAgent`**; override `server.name` in Settings if desired.
 
 ### 3. Grant macOS GUI Permissions (TCC)
 

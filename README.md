@@ -12,9 +12,13 @@
 > - **管理后台完整简体中文汉化**：补齐 533 个中英对齐词条（覆盖全部 7 个主导航、子标签页、安全预设、访问范围、表单占位符与弹窗），保留 KPI 卡片简洁英文状态标签（`Online` / `Active` / `Healthy` / `Off`）并优化 macOS 界面展示。
 > - **macOS 自动化测试、CI 与中文文档**：新增 72 项 macOS 专属测试 + 前端 i18n 校验 + `macos-latest` CI；完整中文安装与上手手册请见 **[docs/MACOS_GUIDE.md](docs/MACOS_GUIDE.md)**。
 
-<p align="center">
-  <img src="docs/gemini-pc-agent-macos-zh.png" alt="Gemini PC Agent macOS 简体中文管理后台实机截图" width="100%" />
-</p>
+| 仪表盘（浅色模式） | 仪表盘（深色模式） |
+|---|---|
+| ![macOS 简体中文管理后台（浅色）](docs/gemini-pc-agent-macos-zh.png) | ![macOS 简体中文管理后台（深色）](docs/gemini-pc-agent-macos-dark-zh.png) |
+
+| 工具与策略配置（热重载） | 安全预设与访问范围控制 |
+|---|---|
+| ![工具与外部 MCP 策略配置](docs/gemini-pc-agent-macos-tools-zh.png) | ![安全预设与访问范围控制](docs/gemini-pc-agent-macos-security-zh.png) |
 
 ---
 

@@ -67,6 +67,8 @@ def register(mcp) -> None:
         """Start a long-running shell command in the background (non-blocking).
 
         Use get_job_output(job_id) to monitor progress and stop_job(job_id) to cancel.
+        On Windows PowerShell, avoid raw Markdown backticks inside double-quoted strings
+        ("..." / @"..."@); use single-quoted literals ('...' / @'...'@) or --body-file / -F.
         """
         try:
             meta = start_background_job(command, shell=shell, cwd=cwd, label=label, timeout=timeout)

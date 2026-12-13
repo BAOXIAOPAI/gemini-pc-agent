@@ -14,8 +14,10 @@ Single source of truth: ``config.json`` in the project root.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -62,13 +64,20 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "tunnel": {
         "mode": "tailscale",  # tailscale | cloudflare | none
         "target_port": 8767,
-        "expose": "public",  # public (Funnel) | private (Tailscale Serve)
+        "expose": "private",  # public (Funnel, explicit opt-in) | private (Tailscale Serve)
         "https_port": 443,  # 443 | 8443 | 10000
         "force_overwrite": False,  # never overwrite conflicting Tailscale mappings without opt-in
     },
     "auth": {
         "enabled": True,
+        "mode": "oauth",  # oauth (default) | token (secondary legacy fallback)
         "token_file": "secret-token.txt",
+        "public_base_url": "",
+        "oauth_access_ttl_seconds": 3600,
+        "oauth_refresh_ttl_seconds": 2592000,
+        "oauth_refresh_grace_seconds": 60,
+        "oauth_rotate_refresh_tokens": True,
+        "oauth_allowed_redirect_hosts": [],
     },
     "admin": {
         "enabled": True,
@@ -215,6 +224,38 @@ def _validate(cfg: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"tunnel.https_port must be one of 443, 8443, 10000 (got {https_port})")
     tunnel["https_port"] = https_port
     tunnel["force_overwrite"] = bool(tunnel.get("force_overwrite", False))
+
+    auth = cfg.setdefault("auth", {})
+    auth_mode = str(auth.get("mode", "oauth") or "oauth").strip().lower()
+    if auth_mode not in ("oauth", "token"):
+        auth_mode = "oauth"
+    auth["mode"] = auth_mode
+    auth["public_base_url"] = str(auth.get("public_base_url", "") or "").strip().rstrip("/")
+    try:
+        at_ttl = int(auth.get("oauth_access_ttl_seconds", 3600))
+    except (TypeError, ValueError):
+        at_ttl = 3600
+    auth["oauth_access_ttl_seconds"] = max(300, min(at_ttl, 86400))
+    try:
+        rt_ttl = int(auth.get("oauth_refresh_ttl_seconds", 2592000))
+    except (TypeError, ValueError):
+        rt_ttl = 2592000
+    auth["oauth_refresh_ttl_seconds"] = max(3600, min(rt_ttl, 365 * 86400))
+    raw_grace = auth.get("oauth_refresh_grace_seconds", 60)
+    if isinstance(raw_grace, bool):
+        grace_s = 60
+    else:
+        try:
+            grace_s = int(raw_grace)
+        except (TypeError, ValueError):
+            grace_s = 60
+    auth["oauth_refresh_grace_seconds"] = max(0, min(grace_s, 300))
+    auth["oauth_rotate_refresh_tokens"] = bool(auth.get("oauth_rotate_refresh_tokens", True))
+    raw_hosts = auth.get("oauth_allowed_redirect_hosts")
+    if isinstance(raw_hosts, list):
+        auth["oauth_allowed_redirect_hosts"] = [str(h).strip().lower() for h in raw_hosts if str(h).strip()]
+    else:
+        auth["oauth_allowed_redirect_hosts"] = []
 
     scope = cfg.setdefault("security", {}).setdefault("access_scope", {})
     mode = scope.get("mode")
@@ -414,12 +455,20 @@ def _load_json_safe(path: Path, source_path: Path | None = None) -> dict[str, An
     return {}
 
 
+def _apply_legacy_auth_mode_default(raw: dict[str, Any]) -> None:
+    """Preserve static-token auth on pre-v1.7.0 configs that predate auth.mode."""
+    auth_raw = raw.get("auth")
+    if isinstance(auth_raw, dict) and "mode" not in auth_raw and "token_file" in auth_raw:
+        auth_raw["mode"] = "token"
+
+
 def load(path: Path = CONFIG_FILE, *, force: bool = False) -> dict[str, Any]:
     """Load config.json with mtime caching, v1->v2 migration (with consent), and Safe Recovery Mode."""
     global _cached_mtime, _cached_data
     with _lock:
         if path != CONFIG_FILE:
             raw = _load_json_safe(path, source_path=path)
+            _apply_legacy_auth_mode_default(raw)
             return _validate(_deep_merge(DEFAULT_CONFIG, raw))
 
         try:
@@ -442,6 +491,8 @@ def load(path: Path = CONFIG_FILE, *, force: bool = False) -> dict[str, Any]:
                 _cached_mtime = mtime
                 _cached_data = recovery_config
                 return copy.deepcopy(recovery_config)
+
+        _apply_legacy_auth_mode_default(raw)
 
         # Phase 0: Migration v1 -> v2 (with consent)
         raw_version = raw.get("version", 1)
@@ -602,3 +653,111 @@ def get_node_name(config_data: dict[str, Any] | None = None) -> str:
         if clean:
             return clean
     return pos.default_server_name()
+
+
+_SENSITIVE_KEY_RE = re.compile(
+    r"(token|secret|password|passwd|api_?key|hmac|private_?key|credential|auth_key|bearer)",
+    re.IGNORECASE,
+)
+_SENSITIVE_VAL_RE = re.compile(
+    r"(TEST_[A-Z_]*CANARY[^\s\"']*|ghp_[A-Za-z0-9]{10,}|sk-[A-Za-z0-9]{10,}|token=[^&\s]+)",
+    re.IGNORECASE,
+)
+
+
+def _is_sensitive_key(key_path: str) -> bool:
+    return bool(_SENSITIVE_KEY_RE.search(key_path or ""))
+
+
+def _redact_preview_value(key_path: str, val: Any) -> Any:
+    if _is_sensitive_key(key_path):
+        return "[REDACTED]"
+    if isinstance(val, dict):
+        return {k: _redact_preview_value(f"{key_path}.{k}" if key_path else str(k), v) for k, v in val.items()}
+    if isinstance(val, list):
+        return [_redact_preview_value(key_path, item) for item in val]
+    if isinstance(val, str):
+        return _SENSITIVE_VAL_RE.sub("[REDACTED]", val)
+    return val
+
+
+def _flatten_config(d: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in d.items():
+        if str(k).startswith("_migration"):
+            continue
+        p = f"{prefix}.{k}" if prefix else str(k)
+        if isinstance(v, dict):
+            out.update(_flatten_config(v, p))
+        else:
+            out[p] = v
+    return out
+
+
+def get_migration_preview(path: Path | None = None) -> dict[str, Any]:
+    """Generate a redacted, fingerprint-pinned preview of v1->v2 migration without mutating disk."""
+    target = path if path is not None else CONFIG_FILE
+    raw: dict[str, Any] = {}
+    if target.exists():
+        raw = json.loads(target.read_text(encoding="utf-8-sig"))
+    original_v1 = raw.get("_migration_original_v1") if isinstance(raw.get("_migration_original_v1"), dict) else raw
+    clean_orig = {k: v for k, v in original_v1.items() if not str(k).startswith("_migration")}
+    fp_payload = json.dumps(clean_orig, sort_keys=True, ensure_ascii=False)
+    source_fingerprint = hashlib.sha256(fp_payload.encode("utf-8")).hexdigest()[:16]
+
+    migrated, report = _migrate_v1_to_v2(original_v1, source_path=target, create_backup=False)
+    before_flat = _flatten_config(clean_orig)
+    after_flat = _flatten_config(migrated)
+
+    changed: list[dict[str, Any]] = []
+    preserved: list[dict[str, Any]] = []
+    added: list[dict[str, Any]] = []
+    removed: list[str] = list(report.get("removed_derived") or [])
+
+    for k in sorted(after_flat.keys()):
+        if k not in before_flat:
+            added.append({"field": k, "value": _redact_preview_value(k, after_flat[k])})
+        elif before_flat[k] != after_flat[k]:
+            if _is_sensitive_key(k):
+                changed.append({"field": k, "old": "[REDACTED]", "new": "[REDACTED]"})
+            else:
+                changed.append({
+                    "field": k,
+                    "old": _redact_preview_value(k, before_flat[k]),
+                    "new": _redact_preview_value(k, after_flat[k]),
+                })
+        else:
+            status = "Preserved (redacted)" if _is_sensitive_key(k) else "Preserved"
+            preserved.append({"field": k, "status": status})
+
+    for k in sorted(before_flat.keys()):
+        if k not in after_flat and k not in removed:
+            removed.append(k)
+
+    security_impact: list[str] = []
+    for item in changed:
+        f = item["field"]
+        if f == "security.default_policy":
+            security_impact.append(f"Default tool policy changes from '{item['old']}' to '{item['new']}' (fail-closed).")
+        elif f == "security.require_approval":
+            security_impact.append(f"Mutating tool approval changes from {item['old']} to {item['new']}.")
+        elif f == "security.access_scope.mode":
+            security_impact.append(f"Access Scope changes from '{item['old']}' to '{item['new']}'.")
+        elif f == "security.access_scope.allowed_projects":
+            security_impact.append("Approved project folders reset to [] until configured.")
+        elif f == "security.access_scope.restrict_global_gui":
+            security_impact.append(f"Global GUI restriction changes to {item['new']}.")
+        elif f == "tunnel.expose":
+            security_impact.append(f"Tunnel exposure changes from '{item['old']}' to '{item['new']}'.")
+
+    return {
+        "from_version": int(original_v1.get("version", 1)),
+        "to_version": SCHEMA_VERSION,
+        "source_fingerprint": source_fingerprint,
+        "changed": changed,
+        "preserved": preserved,
+        "added": added,
+        "removed": removed,
+        "security_impact": security_impact,
+        "backup_info": f"Pre-migration backup will be written alongside {target.name} (config.json.backup_v1_<timestamp>).",
+    }

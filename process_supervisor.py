@@ -512,11 +512,17 @@ class ProcessSupervisor:
         if not Path(workdir).is_dir():
             raise ValueError(f"Working directory does not exist: {workdir}")
 
+        argv, norm_sh = pos.build_shell_argv(command, shell or None)
+        if check_security and norm_sh == "powershell":
+            ps_risk, ps_reason = pos.detect_powershell_backtick_risk(command)
+            if ps_risk:
+                security.audit_log("powershell_backtick_blocked", f"cmd={command[:140]!r}")
+                raise ValueError(ps_reason)
+
         self.logs_dir.mkdir(parents=True, exist_ok=True)
         job_id = f"job_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(3)}"
         log_path = self.logs_dir / f"{job_id}.log"
 
-        argv, norm_sh = pos.build_shell_argv(command, shell or None)
         if pos.IS_WINDOWS and norm_sh == "powershell":
             argv[-1] = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + argv[-1]
 
@@ -566,6 +572,7 @@ class ProcessSupervisor:
                 proc = await asyncio.create_subprocess_exec(
                     *job.argv,
                     cwd=job.cwd,
+                    stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     env=job.env,

@@ -68,12 +68,31 @@ if [[ "$MCP_MAJOR" != "1" ]]; then
 fi
 echo "      Verified mcp==$MCP_VER"
 
-# 4. Generate OS-aware config.json if missing
+# 4. Generate OS-aware conservative config.json if missing (never overwrite existing config)
+CREATED_FRESH_CONFIG=0
 if [[ ! -f "$ROOT/config.json" ]]; then
   "$VENV_PY" -c 'import config; config.ensure_exists()'
-  echo "[4/5] Created $OS_LABEL-ready config.json."
+  CREATED_FRESH_CONFIG=1
+  echo "[4/5] Created conservative $OS_LABEL-ready config.json (default_policy=deny, scope=project, tunnel.expose=private)."
 else
   echo "[4/5] config.json already exists (kept intact)."
+fi
+
+# Explicit opt-in for public Tailscale Funnel (interactive fresh install only; default = private)
+if [[ "$CREATED_FRESH_CONFIG" == "1" && -t 0 ]]; then
+  echo ""
+  echo "=== Optional Public Exposure (Tailscale Funnel) ==="
+  echo "By default, tunnel.expose is set to 'private' (Tailscale Serve, tailnet-only)."
+  echo "WARNING: Enabling public Funnel exposes MCP service (127.0.0.1:8767) on public HTTPS."
+  echo "         Anyone outside your tailnet who reaches your Funnel URL can attempt requests (token-gated)."
+  echo "         You can disable it anytime in Dashboard -> Settings (Tunnel Expose = private) or 'tailscale funnel --https=443 off'."
+  read -r -p "Enable public Tailscale Funnel now? [y/N] " FUNNEL_ANS || FUNNEL_ANS=""
+  if [[ "$FUNNEL_ANS" =~ ^[Yy]([Ee][Ss])?$ ]]; then
+    "$VENV_PY" -c "import config; config.set_value('tunnel.expose', 'public')"
+    echo "  -> Public Tailscale Funnel enabled (tunnel.expose=public)."
+  else
+    echo "  -> Kept private Tailscale mode (tunnel.expose=private)."
+  fi
 fi
 
 # 5. Generate MCP & Admin tokens (0600) and mark scripts executable
@@ -131,6 +150,11 @@ fi
 
 echo ""
 echo "=== Setup Complete! ==="
+echo "Workspace Onboarding (Least-Privilege Default):"
+echo "  - No workspace folders are approved yet (allowed_projects = [])."
+echo "  - Project-scoped file, Git, and shell operations are restricted until you add folder(s)"
+echo "    in Dashboard -> Security -> Profiles & Scope."
+echo ""
 echo "Next steps:"
 echo "  1. Start the agent:"
 echo "       ./start.sh --mode tailscale"
@@ -142,4 +166,5 @@ if [[ "$OS_NAME" != "Darwin" ]]; then
   echo "       ssh -L 18768:127.0.0.1:8768 user@your-linux-host"
   echo "       and open http://127.0.0.1:18768 in your local browser."
 fi
-echo "  3. Paste the MCP URL into Gemini Web -> Settings -> Connected Apps -> Add custom app."
+echo "  3. Add your project folder(s) under Security -> Profiles & Scope."
+echo "  4. Paste the MCP URL into Gemini Web -> Settings -> Connected Apps -> Add custom app."

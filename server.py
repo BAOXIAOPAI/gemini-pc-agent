@@ -31,6 +31,7 @@ import agent_brain
 import capabilities
 import config as cfg
 import file_io
+import oauth_server
 import platform_os as pos
 import process_supervisor
 import security
@@ -348,6 +349,11 @@ async def run_command(
 
     If execution exceeds `server.sync_command_soft_timeout`, returns a tracked `job_id`
     and partial output cleanly while the command continues in the background.
+
+    Windows PowerShell note: PowerShell treats backtick (`) as an escape character inside
+    double-quoted strings ("..." and @"..."@). Never pass raw Markdown/inline-code backticks
+    inside PowerShell double quotes — use single-quoted literals ('...' or @'...'@), double
+    backticks (``), or write_file + --body-file / -F.
 
     Args:
         command: The command line to run.
@@ -1466,9 +1472,13 @@ def run_with_graceful_sentinel(
                 pass
 
 
-def build_app() -> Starlette:
+def build_app(*, auth_mode_override: str | None = None) -> Starlette:
     http_app = mcp.streamable_http_app()
     sse_app = mcp.sse_app()
+    auth_mode = str(
+        auth_mode_override if auth_mode_override is not None else cfg.get("auth.mode", "oauth")
+    ).strip().lower()
+    use_oauth = auth_mode == "oauth"
 
     async def health(_request: Request) -> JSONResponse:
         caps = capabilities.get_platform_capabilities()
@@ -1488,6 +1498,7 @@ def build_app() -> Starlette:
             for t in all_names
             if security.effective_policy(t) != "deny" and capabilities.is_tool_available(t, caps)[0]
         )
+        auth_label = "oauth2.1" if use_oauth else ("bearer-token" if MCP_TOKEN else "none")
         return JSONResponse(
             {
                 "status": "ok",
@@ -1497,7 +1508,7 @@ def build_app() -> Starlette:
                 "display_server": node["display_server"],
                 "node": node,
                 "transports": ["/mcp (streamable http)", "/sse (sse)"],
-                "auth": "bearer-token" if MCP_TOKEN else "none",
+                "auth": auth_label,
                 "tools": len(all_names),
                 "tools_available": tools_avail,
                 "tools_visible": tools_vis,
@@ -1510,22 +1521,34 @@ def build_app() -> Starlette:
         )
 
     routes = [*http_app.routes, *sse_app.routes, Route("/health", health, methods=["GET"])]
+    if use_oauth:
+        routes.extend(oauth_server.get_oauth_routes())
     app = Starlette(routes=routes, lifespan=http_app.router.lifespan_context)
     if STATELESS_HTTP:
         app = StatelessGetGuardMiddleware(app, enabled=True)
-    if MCP_TOKEN:
-        app = BearerTokenMiddleware(app, MCP_TOKEN)
-    app = MCPRequestObservabilityMiddleware(app, token=MCP_TOKEN)
+    if use_oauth:
+        app = oauth_server.OAuthBearerMiddleware(app)
+        app = MCPRequestObservabilityMiddleware(app, token="")
+    else:
+        if MCP_TOKEN:
+            app = BearerTokenMiddleware(app, MCP_TOKEN)
+        app = MCPRequestObservabilityMiddleware(app, token=MCP_TOKEN)
     return app
 
 
 if __name__ == "__main__":
     app = build_app()
+    _active_auth_mode = str(cfg.get("auth.mode", "oauth") or "oauth").strip().lower()
+    _auth_banner = (
+        "OAuth 2.1 (PKCE S256)"
+        if _active_auth_mode == "oauth"
+        else ("bearer token" if MCP_TOKEN else "NONE (open endpoint)")
+    )
     print(f"{SERVER_NAME} listening on http://{HOST}:{PORT}", flush=True)
     print(f"  streamable http : http://{HOST}:{PORT}/mcp", flush=True)
     print(f"  sse             : http://{HOST}:{PORT}/sse", flush=True)
     print(f"  health          : http://{HOST}:{PORT}/health", flush=True)
-    print(f"  auth            : {'bearer token' if MCP_TOKEN else 'NONE (open endpoint)'}", flush=True)
+    print(f"  auth            : {_auth_banner}", flush=True)
     uv_cfg = uvicorn.Config(
         app,
         host=HOST,

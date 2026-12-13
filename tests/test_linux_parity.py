@@ -392,6 +392,50 @@ async def run_m4_tests() -> int:
                 "--enable" in inst_text and "--disable" in inst_text and "--status" in inst_text and "--linger" in inst_text and "disable --now" not in inst_text,
             )
 
+            # L4b: Linux watchdog.spawn_server preserves GEMINI_AGENT_TOKEN while keeping other secrets stripped
+            captured_popen_envs: list[dict[str, Any]] = []
+
+            def _fake_popen(*args, **kwargs):
+                captured_popen_envs.append(dict(kwargs.get("env") or {}))
+                for stream_key in ("stdout", "stderr"):
+                    stream = kwargs.get(stream_key)
+                    if stream is not None and hasattr(stream, "close"):
+                        stream.close()
+                return SimpleNamespace(pid=42424)
+
+            with (
+                mock.patch.object(watchdog, "LOGS", env["runtime"] / "logs"),
+                mock.patch.object(watchdog.pos, "IS_WINDOWS", False),
+                mock.patch.object(watchdog.pos, "gui_env", side_effect=lambda: {"PATH": "/usr/bin", "DISPLAY": ":0"}),
+                mock.patch.object(watchdog.subprocess, "Popen", side_effect=_fake_popen),
+            ):
+                watchdog.spawn_server(8765, "gpa_linux_token_explicit_123")
+                explicit_env = captured_popen_envs[-1]
+                check(
+                    "L4: Linux spawn_server forwards explicit GEMINI_AGENT_TOKEN into sanitized gui_env",
+                    explicit_env.get("GEMINI_AGENT_TOKEN") == "gpa_linux_token_explicit_123"
+                    and explicit_env.get("DISPLAY") == ":0",
+                    str(explicit_env),
+                )
+
+                with mock.patch.dict(os.environ, {"GEMINI_AGENT_TOKEN": "gpa_linux_token_env_456"}, clear=False):
+                    watchdog.spawn_server(8765)
+                    fallback_env = captured_popen_envs[-1]
+                    check(
+                        "L4: Linux spawn_server falls back to os.environ GEMINI_AGENT_TOKEN when token arg omitted",
+                        fallback_env.get("GEMINI_AGENT_TOKEN") == "gpa_linux_token_env_456",
+                        str(fallback_env),
+                    )
+
+                with mock.patch.dict(os.environ, {"GEMINI_AGENT_TOKEN": "gpa_linux_token_env_456"}, clear=False):
+                    watchdog.spawn_admin(8768)
+                    admin_env = captured_popen_envs[-1]
+                    check(
+                        "L4: Linux spawn_admin keeps GEMINI_AGENT_TOKEN stripped from gui_env",
+                        "GEMINI_AGENT_TOKEN" not in admin_env,
+                        str(admin_env),
+                    )
+
             # === L5: Multi-Node Health / Dashboard / Static UI Parity ===
             print("\n=== L5: Dashboard & Multi-Node Parity ===")
             summary = capabilities.build_node_summary(env["runtime"], cfg.load(), active_jobs=2, caps=x11_caps)

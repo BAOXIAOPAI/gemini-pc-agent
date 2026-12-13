@@ -37,6 +37,8 @@ def validate_config_example(base_dir: Path) -> tuple[bool, str]:
         return False, f"Invalid JSON in config.example.json: {exc}"
     if not isinstance(raw, dict):
         return False, "config.example.json root must be a JSON object"
+    if raw.get("version") != cfg.SCHEMA_VERSION:
+        return False, f"config.example.json version ({raw.get('version')}) must match SCHEMA_VERSION ({cfg.SCHEMA_VERSION})"
     missing = [k for k in REQUIRED_CONFIG_SECTIONS if not isinstance(raw.get(k), dict)]
     if missing:
         return False, f"config.example.json missing section(s): {', '.join(missing)}"

@@ -23,13 +23,12 @@
 ```bash
 git clone https://github.com/BAOXIAOPAI/gemini-pc-agent.git
 cd gemini-pc-agent
-git checkout feat/macos-support
 chmod +x setup.sh start.sh new-token.sh install-autostart.sh
 ./setup.sh
 ```
 `setup.sh` 会自动创建隔离的 `.venv`、安装固定版本依赖（`mcp==1.30.0`），并生成权限为 `0600` 的：
 - `config.json`（运行配置）
-- `secret-token.txt`（Gemini 连接 MCP 用的密钥）
+- `secret-token.txt`（旧版静态令牌模式的 MCP 密钥；默认 OAuth 模式不将它放入连接 URL）
 - `admin-token.txt`（本地管理后台登录密钥）
 
 ---
@@ -43,8 +42,10 @@ chmod +x setup.sh start.sh new-token.sh install-autostart.sh
 # 临时公网链接（需安装 cloudflared，快速接入 Gemini Web 体验）
 ./start.sh --mode cloudflare
 
-# 固定公网域名（需安装并登录 Tailscale，且开启 MagicDNS + HTTPS + Funnel）
+# Tailscale 默认仅限 tailnet；需让 Gemini 网页版接入时才显式启用公网 Funnel
 ./start.sh --mode tailscale
+# 已配置 MagicDNS、HTTPS 和 Funnel，并确认要公开 MCP 端点时：
+# ./start.sh --mode tailscale --expose public
 
 # 常用运维命令
 ./start.sh --status          # 查看 Watchdog / MCP / 后台 / 公网健康状态
@@ -58,20 +59,17 @@ chmod +x setup.sh start.sh new-token.sh install-autostart.sh
 
 1. 浏览器打开 **`http://127.0.0.1:8768`**；
 2. 复制项目根目录 `admin-token.txt` 中的 token 登录；
-3. **首次启动显示 `0 Tools (0/62)` 是安全默认行为**（默认全拒绝 + 未配置允许目录）。按需开启两项即可立即生效（热加载，无需重启）：
-   - 在 **安全与撤销** 中至少添加一个允许访问的项目目录（`allowed_projects`）；
-   - 在 **工具** 页面切换安全预设（建议从 `read_only` 或 `safe_coding` 起步），或逐个设置 `allow` / `ask` / `deny`。
+3. **首次启动显示 `0 Tools` 是安全默认行为**（默认全拒绝 + 未配置允许目录）。按需开启两项即可立即生效（热加载，无需重启）：
+   - 在 **安全 → 配置文件与访问范围** 中添加允许访问的项目目录（`allowed_projects`）；
+   - 在同一页选用 `read_only` 或 `safe_coding` 预设，应用后确认允许目录仍正确；也可在 **工具 → 内置工具** 逐个设置 `allow` / `ask` / `deny`。
 
 ---
 
 ## 5. 接入 Gemini 网页版
 
-1. 使用 `--mode cloudflare` 或 `--mode tailscale` 启动后，项目根目录会生成 `public-url.txt`（同时自动通过 `pbcopy` 复制到剪贴板），格式类似：
-   ```text
-   https://<你的域名>/<SECRET_TOKEN>/mcp
-   ```
+1. 使用 Cloudflare 或已显式开启的 Tailscale Funnel 启动后，从 `public-url.txt` 取得 MCP URL（也会自动通过 `pbcopy` 复制到剪贴板）。Tailscale Serve 默认仅供 tailnet 使用，Gemini 网页版无法直接访问。
 2. 打开 `gemini.google.com` → **Settings** → **Connected Apps** → **Custom apps** → **Add a custom app**；
-3. 粘贴该完整 URL 并确认授权（**切勿公开分享此 URL，其中包含访问密钥**）；
+3. 默认 OAuth 2.1 模式使用 `https://<你的域名>/mcp`，按提示登录并授权。只有在 `auth.mode` 为 `token` 时才使用 `https://<你的域名>/<SECRET_TOKEN>/mcp`；**不要分享包含密钥的链接**；
 4. *(推荐)* 将 [gemini-web-skill/SKILL.md](../gemini-web-skill/SKILL.md) 导入 Gemini 的 Gem / Skill 指令，以获得更稳定的上下文引导。
 
 ---

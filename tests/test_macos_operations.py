@@ -179,7 +179,7 @@ class ShellOperationsTests(unittest.TestCase):
         result = self.run_script("start.sh", "--status")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("NodeName: MacOSPCAgent", result.stdout)
-        self.assertIn("Mode: tailscale (public)  Port: 8767  HTTPS_Port: 443", result.stdout)
+        self.assertIn("Mode: tailscale (private)  Port: 8767  HTTPS_Port: 443", result.stdout)
         self.assertNotIn("mapfile:", result.stderr)
         self.assertFalse((self.base / "config.json").exists())
         self.assertFalse((self.base / "logs").exists())
@@ -285,17 +285,34 @@ def set_autostart(base, enabled):
         for linux_text in ("systemd", "loginctl", "linger"):
             self.assertNotIn(linux_text, help_result.stdout)
 
-    def test_installer_mac_banner_with_mock_repo_update_and_setup(self):
-        (self.base / ".git").mkdir()
-        (self.base / "setup.sh").write_text("#!/bin/bash\nprintf 'mock setup only\\n'\n", encoding="utf-8")
-        for name in ("start.sh", "new-token.sh"):
-            (self.base / name).write_text("", encoding="utf-8")
-        self.env["GPA_DIR"] = str(self.base)
-        self.stub("git", "exit 0\n")
-        result = self.run_script("install.sh")
+    def test_installer_mac_banner_with_verified_release(self):
+        from test_installer_integrity import _MockReleaseServer, _build_archives, _sha256_bytes
+
+        server = _MockReleaseServer()
+        try:
+            _, archive = _build_archives("v1.7.0")
+            name = "gemini-pc-agent-v1.7.0.tar.gz"
+            for user_file in ("config.json", "secret-token.txt", "admin-token.txt"):
+                (self.base / user_file).write_text("mock-data\n", encoding="utf-8")
+            server.releases = [{"tag_name": "v1.7.0", "draft": False, "prerelease": False}]
+            server.files = {
+                "/dl/v1.7.0/SHA256SUMS.txt": f"{_sha256_bytes(archive)}  {name}\n".encode(),
+                f"/dl/v1.7.0/{name}": archive,
+            }
+            result = subprocess.run(
+                [shutil.which("bash"), str(ROOT / "install.sh"), "--dir", str(self.base),
+                 "--api-base", f"http://127.0.0.1:{server.port}/api",
+                 "--download-base", f"http://127.0.0.1:{server.port}/dl", "--tag", "v1.7.0"],
+                cwd=self.base, env=self.env, capture_output=True, text=True, timeout=30,
+            )
+        finally:
+            server.close()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Installer (macOS)", result.stdout)
-        self.assertIn("mock setup only", result.stdout)
+        self.assertIn("FAKE_SETUP_SH", result.stdout)
+        self.assertIn("SHA-256", result.stdout)
+        self.assertEqual((self.base / "config.json").read_text(), "mock-data\n")
+        self.assertEqual((self.base / "secret-token.txt").read_text(), "mock-data\n")
         self.assertNotIn("sudo apt", result.stdout)
 
 

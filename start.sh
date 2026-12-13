@@ -33,6 +33,7 @@ ADMIN_PORT=""
 ADMIN_ENABLED=""
 ACTION="start"
 DOCTOR_JSON=0
+BUNDLE_OUTPUT=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -64,6 +65,14 @@ while [[ $# -gt 0 ]]; do
       ACTION="doctor"
       shift
       ;;
+    --bundle)
+      ACTION="bundle"
+      shift
+      ;;
+    --output)
+      BUNDLE_OUTPUT="${2:-}"
+      shift 2
+      ;;
     --json)
       DOCTOR_JSON=1
       shift
@@ -73,7 +82,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: ./start.sh [--mode tailscale|cloudflare|none] [--expose public|private] [--port 8767] [--https-port 443|8443|10000] [--admin-port 8768] [--status] [--doctor [--json]] [--stop]"
+      echo "Usage: ./start.sh [--mode tailscale|cloudflare|none] [--expose public|private] [--port 8767] [--https-port 443|8443|10000] [--admin-port 8768] [--status] [--doctor [--json]] [--bundle [--output path]] [--stop]"
       exit 0
       ;;
     *)
@@ -96,6 +105,19 @@ if [[ "$ACTION" == "doctor" ]]; then
   exit $?
 fi
 
+if [[ "$ACTION" == "bundle" ]]; then
+  if [[ -z "$VENV_PY" ]]; then
+    echo "ERROR: Python interpreter not found (.venv/bin/python or python3)." >&2
+    exit 1
+  fi
+  DOC_ARGS=("$ROOT/doctor.py" "--base-dir" "$ROOT" "--bundle")
+  if [[ -n "$BUNDLE_OUTPUT" ]]; then
+    DOC_ARGS+=("--output" "$BUNDLE_OUTPUT")
+  fi
+  "$VENV_PY" "${DOC_ARGS[@]}"
+  exit $?
+fi
+
 # Load defaults from config.json when flags omitted
 read_cfg_defaults() {
   if [[ -n "$VENV_PY" && -f "$ROOT/config.py" ]]; then
@@ -109,9 +131,10 @@ print(c["tunnel"]["mode"])
 print(c["tunnel"]["expose"])
 print(c["tunnel"].get("https_port", 443))
 print("1" if c["tunnel"].get("force_overwrite", False) else "0")
-' 2>/dev/null || printf "8767\n8768\n1\ntailscale\npublic\n443\n0\n"
+print(c.get("auth", {}).get("mode", "oauth"))
+' 2>/dev/null || printf "8767\n8768\n1\ntailscale\nprivate\n443\n0\noauth\n"
   else
-    printf "8767\n8768\n1\ntailscale\npublic\n443\n0\n"
+    printf "8767\n8768\n1\ntailscale\nprivate\n443\n0\noauth\n"
   fi
 }
 
@@ -124,9 +147,10 @@ PORT="${PORT:-${CFG_LINES[0]:-8767}}"
 ADMIN_PORT="${ADMIN_PORT:-${CFG_LINES[1]:-8768}}"
 ADMIN_ENABLED="${ADMIN_ENABLED:-${CFG_LINES[2]:-1}}"
 MODE="${MODE:-${CFG_LINES[3]:-tailscale}}"
-EXPOSE="${EXPOSE:-${CFG_LINES[4]:-public}}"
+EXPOSE="${EXPOSE:-${CFG_LINES[4]:-private}}"
 HTTPS_PORT="${HTTPS_PORT:-${CFG_LINES[5]:-443}}"
 FORCE_OVERWRITE="${FORCE_OVERWRITE:-${CFG_LINES[6]:-0}}"
+AUTH_MODE="${AUTH_MODE:-${CFG_LINES[7]:-oauth}}"
 
 case "$HTTPS_PORT" in
   443|8443|10000) ;;
@@ -258,6 +282,13 @@ if p.scheme in ("http", "https") and p.hostname:
   echo "AdminHealth: $admin_ok"
   echo "PublicURL: $pub_url"
   echo "PublicHealth: $pub_health"
+  if [[ "$AUTH_MODE" == "oauth" ]]; then
+    echo "Auth: OAuth 2.1 (PKCE + login required)"
+  elif [[ -f "$ROOT/secret-token.txt" ]]; then
+    echo "Auth: token required (secret-token.txt present)"
+  else
+    echo "Auth: NONE (open endpoint)"
+  fi
   echo "Dashboard: http://127.0.0.1:$ADMIN_PORT (admin-token.txt)"
   echo "============="
 }
@@ -386,7 +417,9 @@ elif [[ "$MODE" == "cloudflare" ]]; then
 fi
 
 if [[ -n "$PUB_BASE" ]]; then
-  if [[ -n "$TOKEN" ]]; then
+  if [[ "$AUTH_MODE" == "oauth" ]]; then
+    MCP_URL="$PUB_BASE/mcp"
+  elif [[ -n "$TOKEN" ]]; then
     MCP_URL="$PUB_BASE/$TOKEN/mcp"
   else
     MCP_URL="$PUB_BASE/mcp"
@@ -397,7 +430,11 @@ if [[ -n "$PUB_BASE" ]]; then
     CLIP_NOTE="MCP URL copied"
   fi
 else
-  MCP_URL="http://127.0.0.1:$PORT/${TOKEN:+$TOKEN/}mcp"
+  if [[ "$AUTH_MODE" == "oauth" ]]; then
+    MCP_URL="http://127.0.0.1:$PORT/mcp"
+  else
+    MCP_URL="http://127.0.0.1:$PORT/${TOKEN:+$TOKEN/}mcp"
+  fi
   CLIP_NOTE="N/A"
 fi
 
@@ -437,7 +474,13 @@ if [[ -n "$PUB_BASE" ]]; then
 else
   echo "Health: http://127.0.0.1:$PORT/health"
 fi
-echo "Auth: $([[ -n "$TOKEN" ]] && echo "token required" || echo "open")"
+if [[ "$AUTH_MODE" == "oauth" ]]; then
+  echo "Auth: OAuth 2.1 (PKCE + login)"
+elif [[ -n "$TOKEN" ]]; then
+  echo "Auth: token required"
+else
+  echo "Auth: open"
+fi
 echo "Clipboard: $CLIP_NOTE"
 echo "StateFile: $ROOT/logs/state.json"
 echo "============="

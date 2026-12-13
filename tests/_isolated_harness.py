@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
 import admin
 import agent_brain
 import config as cfg
+import oauth_server
 import process_supervisor
 import profiles
 import security
@@ -41,6 +42,8 @@ _PROD_TRACKED_FILES = (
     "logs/runtime.json",
     "logs/jobs.json",
     "admin-totp.txt",
+    "oauth_store.json",
+    "oauth-password.txt",
 )
 
 
@@ -177,6 +180,11 @@ def isolated_agent_sandbox(prefix: str = ".gpa_legacy_iso_"):
             stack.enter_context(mock.patch.object(mcp_server, "BASE_DIR", runtime_dir))
             stack.enter_context(mock.patch.object(mcp_server, "ACTION_LOG", runtime_dir / "logs" / "actions.log"))
             stack.enter_context(mock.patch.object(mcp_server._mcp_bridge, "list_external_tools", side_effect=lambda *a, **k: []))
+
+            stack.enter_context(mock.patch.object(oauth_server, "BASE_DIR", runtime_dir))
+            stack.enter_context(mock.patch.object(oauth_server, "OAUTH_STORE_FILE", runtime_dir / "oauth_store.json"))
+            stack.enter_context(mock.patch.object(oauth_server, "OAUTH_PASSWORD_FILE", runtime_dir / "oauth-password.txt"))
+            oauth_server.reset_ephemeral_state_for_tests()
 
             stack.enter_context(mock.patch.object(admin, "BASE_DIR", runtime_dir))
             stack.enter_context(mock.patch.object(admin, "LOGS_DIR", runtime_dir / "logs"))

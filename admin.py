@@ -52,6 +52,7 @@ from starlette.staticfiles import StaticFiles
 import agent_brain
 import capabilities
 import config as cfg
+import oauth_server
 import platform_os as pos
 import process_supervisor
 import profiles as profiles_mod
@@ -99,9 +100,10 @@ RESTART_REQUIRED_PATHS = {
     "server.port",
     "tunnel.mode",
     "tunnel.target_port",
-    "tunnel.expose",
     "tunnel.https_port",
     "tunnel.force_overwrite",
+    "auth.mode",
+    "auth.public_base_url",
     "admin.enabled",
     "admin.port",
 }
@@ -646,6 +648,11 @@ async def api_config_put(request: Request) -> JSONResponse:
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
+    try:
+        watchdog.sync_runtime_from_config(base_dir=cfg.CONFIG_FILE.parent)
+    except OSError:
+        pass
+
     restart_keys = _diff_restart_keys(old_cfg, saved)
     _audit(
         "admin_config_update",
@@ -667,6 +674,10 @@ async def api_config_reset(request: Request) -> JSONResponse:
         return err
     old_cfg = cfg.load(force=True)
     saved = cfg.save(copy.deepcopy(cfg.DEFAULT_CONFIG))
+    try:
+        watchdog.sync_runtime_from_config(base_dir=cfg.CONFIG_FILE.parent)
+    except OSError:
+        pass
     restart_keys = _diff_restart_keys(old_cfg, saved)
     _audit("admin_config_reset", f"restart_required={bool(restart_keys)}")
     return JSONResponse(
@@ -680,16 +691,18 @@ async def api_config_reset(request: Request) -> JSONResponse:
 
 
 async def api_migration_status(request: Request) -> JSONResponse:
-    """Get migration status and pending report."""
+    """Get migration status, pending report, and redacted field preview."""
     err = _require_auth(request)
     if err:
         return err
     c = cfg.load(force=True)
-    migration_pending = c.get("_migration_pending", False)
+    migration_pending = bool(c.get("_migration_pending", False))
     report = cfg.get_migration_report()
+    preview = cfg.get_migration_preview() if migration_pending else None
     return JSONResponse({
         "migration_pending": migration_pending,
         "report": report,
+        "preview": preview,
     })
 
 
@@ -709,6 +722,18 @@ async def api_migration_consent(request: Request) -> JSONResponse:
     c = cfg.load(force=True)
     if not c.get("_migration_pending", False):
         return JSONResponse({"error": "no pending migration"}, status_code=400)
+
+    expected_fp = str(body.get("preview_fingerprint") or "").strip()
+    if expected_fp:
+        cur_fp = cfg.get_migration_preview().get("source_fingerprint", "")
+        if cur_fp and expected_fp != cur_fp:
+            return JSONResponse(
+                {
+                    "error": "stale_preview",
+                    "message": "Config changed since preview was generated. Refresh preview and try again.",
+                },
+                status_code=409,
+            )
 
     if action == "decline":
         # User declined - set declined flag, remove pending flag, keep v1 config
@@ -1711,8 +1736,70 @@ async def api_agent_rules_preset(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True, **res})
 
 
+async def api_oauth_grants_get(request: Request) -> JSONResponse:
+    err = _require_auth(request)
+    if err:
+        return err
+    summary = await asyncio.to_thread(oauth_server.list_grants_summary)
+    return JSONResponse(summary)
+
+
+async def api_oauth_grant_delete(request: Request) -> JSONResponse:
+    err = _require_auth(request, mutating=True)
+    if err:
+        return err
+    grant_id = str(request.path_params.get("grant_id", "")).strip()
+    if not grant_id:
+        return JSONResponse({"error": "missing_grant_id"}, status_code=400)
+    revoked = await asyncio.to_thread(oauth_server.revoke_grant, grant_id, reason="admin_revoked")
+    if not revoked:
+        return JSONResponse({"error": "grant_not_found"}, status_code=404)
+    _audit("admin_oauth_revoke", f"grant_id={grant_id}")
+    return JSONResponse({"ok": True, "grant_id": grant_id})
+
+
+async def api_oauth_revoke_all(request: Request) -> JSONResponse:
+    err = _require_auth(request, mutating=True)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    clear_clients = bool(body.get("clear_clients", False))
+    count = await asyncio.to_thread(
+        oauth_server.revoke_all_grants,
+        clear_clients=clear_clients,
+        reason="admin_revoke_all",
+    )
+    _audit("admin_oauth_revoke_all", f"revoked={count} clear_clients={clear_clients}")
+    return JSONResponse({"ok": True, "revoked": count, "clear_clients": clear_clients})
+
+
+async def api_oauth_password_post(request: Request) -> JSONResponse:
+    err = _require_auth(request, mutating=True)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "invalid_json"}, status_code=400)
+    action = str(body.get("action", "set")).strip().lower()
+    if action == "clear":
+        removed = await asyncio.to_thread(oauth_server.clear_oauth_password)
+        _audit("admin_oauth_password", "action=clear")
+        return JSONResponse({"ok": True, "custom_password_set": False, "cleared": removed})
+    password = str(body.get("password", ""))
+    try:
+        await asyncio.to_thread(oauth_server.set_oauth_password, password)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    _audit("admin_oauth_password", "action=set")
+    return JSONResponse({"ok": True, "custom_password_set": True})
+
+
 async def api_control_emergency(request: Request) -> JSONResponse:
-    """F-208 Emergency Kill: rotate MCP secret token, disable exposure, and stop all processes."""
+    """F-208 Emergency Kill: rotate MCP secret token, revoke OAuth grants, disable exposure, and stop all processes."""
     err = _require_auth(request, mutating=True)
     if err:
         return err
@@ -1730,12 +1817,15 @@ async def api_control_emergency(request: Request) -> JSONResponse:
                 "ok": True,
                 "dry_run": True,
                 "actions": [
+                    "revoke all OAuth 2.1 tokens and registered clients",
                     "rotate secret-token.txt",
                     f"safe teardown agent-owned tailscale mapping on --https={https_port}",
                     "start.ps1 -Stop" if pos.IS_WINDOWS else "start.sh --stop",
                 ],
             }
         )
+
+    await asyncio.to_thread(oauth_server.revoke_all_grants, clear_clients=True, reason="emergency_kill")
 
     popen_kw = pos.subprocess_popen_kwargs(detached=True, no_window=True)
     if pos.IS_WINDOWS:
@@ -1757,7 +1847,7 @@ async def api_control_emergency(request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "ok": True,
-            "message": "EMERGENCY KILL triggered: MCP token rotated, tunnel disabled, server & dashboard stopping.",
+            "message": "EMERGENCY KILL triggered: OAuth tokens revoked, MCP token rotated, tunnel disabled, server & dashboard stopping.",
         }
     )
 
@@ -1994,6 +2084,10 @@ def build_app():
         Route("/api/totp/setup", api_totp_setup, methods=["POST"]),
         Route("/api/totp/enable", api_totp_enable, methods=["POST"]),
         Route("/api/totp/disable", api_totp_disable, methods=["POST"]),
+        Route("/api/oauth/grants", api_oauth_grants_get, methods=["GET"]),
+        Route("/api/oauth/grants/{grant_id:str}", api_oauth_grant_delete, methods=["DELETE"]),
+        Route("/api/oauth/revoke-all", api_oauth_revoke_all, methods=["POST"]),
+        Route("/api/oauth/password", api_oauth_password_post, methods=["POST"]),
         Route("/api/prompts", api_prompts_get, methods=["GET"]),
         Route("/api/prompts", api_prompts_post, methods=["POST"]),
         Route("/api/prompts/{prompt_id:str}", api_prompts_delete, methods=["DELETE"]),

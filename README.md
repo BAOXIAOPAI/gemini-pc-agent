@@ -10,12 +10,12 @@ An **MCP (Model Context Protocol) server + offline-first Local Admin Dashboard**
 
 ```
 Gemini Web (gemini.google.com)                 Your Browser (localhost ONLY)
-        │  HTTPS + Shared Secret                       │  http://127.0.0.1:8768
+        │  HTTPS + OAuth 2.1 (or Legacy Token)         │  http://127.0.0.1:8768
         ▼                                              ▼
 Tailscale Funnel / Serve (or Cloudflare)       Local Admin Dashboard (admin.py)
         │  → http://127.0.0.1:8767                     │  (admin-token.txt + CSRF + TOTP)
         ▼                                              │
-OS-named PC Agent (server.py — 61 tools) ◄── config.json ──► watchdog.py
+OS-named PC Agent (server.py) ◄── config.json ──► watchdog.py
         │                                                       (auto-restart + scheduler)
         ▼
 Windows 10/11, Linux Desktop/Headless, macOS + External MCP Hub (mcp_servers.json)
@@ -25,10 +25,10 @@ Windows 10/11, Linux Desktop/Headless, macOS + External MCP Hub (mcp_servers.jso
 
 ## Key Features
 
-- **61 Built-in MCP Tools + 4 Resources + 3 Prompts**:
+- **62 Built-in MCP Tools (Windows) / 60 (Linux and macOS) + 4 Resources + 3 Prompts** *(inspect live via `GET /health` or `--doctor`)*:
   - **Shell & Background Jobs**: `run_command` (PowerShell/cmd on Windows; `zsh`/`bash`/`sh` on macOS; `bash`/`sh` on Linux), `start_job`, `get_job_output`, `list_jobs`, `stop_job`
-  - **Files & Images**: `read_file` (line ranges + mtime cache), `edit_file` (partial patch), `write_file`, `read_image`, `list_directory`, `search_files`, `delete_path`, `move_path`
-  - **Screen & UI Automation**: `take_screenshot` (multi-monitor, region, window, coordinate grid overlay, JPEG/resize), `get_screen_info`, `inspect_ui` *(Windows-only)*, `click_element` *(Windows-only)*
+  - **Files & Images**: `read_file` (line ranges + mtime cache), `edit_file` (partial patch), `write_file`, `write_template_file`, `read_image`, `list_directory`, `search_files`, `delete_path`, `move_path`
+  - **Screen & UI Automation**: `take_screenshot` (multi-monitor, region, window, coordinate grid overlay, JPEG/resize), `get_screen_info`, `inspect_ui` *(Windows-only UIA)*, `click_element` *(Windows-only UIA)*
   - **Mouse, Keyboard & Window Control**: `mouse_*`, `type_text`, `press_key`, `clipboard`, `clipboard_history`, `clipboard_image`, `list_windows`, `focus_window`, `close_window`, `wait_for_window`, `sleep_seconds`, `resize_move_window`, `set_window_state`
   - **Browser Automation (Playwright)**: `browser_open`, `browser_click`, `browser_type`, `browser_read`, `browser_screenshot`, `browser_close`
   - **Git & System Power**: `git_status`, `git_diff`, `git_branch`, `git_commit`, `get_system_info`, `list_processes`, `kill_process`, `open_application`, `prevent_sleep`, `get_battery_info`, `set_volume`, `lock_screen`
@@ -45,7 +45,7 @@ Windows 10/11, Linux Desktop/Headless, macOS + External MCP Hub (mcp_servers.jso
   - **Per-Tool Policies**: `allow` / `ask` / `deny` (denied tools are dynamically hidden from `list_tools`).
   - **Live Approval Queue**: Tools set to `ask` pause and show an impact card in the Dashboard for 1-click Approve/Deny.
   - **Undo Stack + Diff Viewer**: Automatic snapshots before `write_file`/`edit_file`/`delete_path`/`move_path` with 1-click restore.
-  - **Hardening**: Separate MCP & Admin tokens, constant-time verification, CSRF protection, optional TOTP 2FA, sliding-window rate limiter, command regex denylist, shared secret & API-key pattern redaction/write-blocking across `memory_*`, `agent_bootstrap`, `prompt_*`, and shell stdout, plus **Emergency Kill**.
+  - **Hardening**: Default **OAuth 2.1 + PKCE S256** authentication (`auth.mode = "oauth"`) with RFC 9728/8414/7591/7009/9207/8707 support, dedicated PBKDF2 login password or `admin-token.txt` + optional TOTP 2FA consent page, strict Gemini redirect allowlist, and rotating refresh tokens with a configurable concurrent-refresh grace window (`auth.oauth_refresh_grace_seconds`, default `60s`) plus post-grace replay revocation; secondary legacy static-token fallback (`auth.mode = "token"`); separate MCP & Admin tokens, constant-time verification, CSRF protection, sliding-window rate limiter, command regex denylist, shared secret & API-key pattern redaction/write-blocking across `memory_*`, `agent_bootstrap`, `prompt_*`, and shell stdout, plus **Emergency Kill**.
 - **Offline-First Local Admin Dashboard (`http://127.0.0.1:8768`)**: Zero npm/CDN dependencies, **Update Notification Banner** (`GET /api/update/check`), **Dark & Light theme toggle**, **5-language switcher** (`English`, `Bahasa Indonesia`, full Simplified Chinese `中文` localization, `日本語`, `Español`), configurable persistent login duration (`2h`–`30d`), SSE live status & audit log stream, CPU/RAM/Disk sparklines, OS login autostart ON/OFF toggle (Windows Startup / Linux systemd or XDG / macOS launchd), screenshot gallery, prompt library, persistent `memory.md` & `AGENT_RULES.md` editors, and local scheduled tasks.
 
 ---
@@ -62,7 +62,7 @@ Windows 10/11, Linux Desktop/Headless, macOS + External MCP Hub (mcp_servers.jso
 
 ### Prerequisites
 - **Windows 10/11** (interactive logged-in desktop session required for GUI tools)
-- **Python 3.11 – 3.14**
+- **Python 3.11 – 3.13** (verified in CI matrix across Windows and Ubuntu)
 - **Tailscale** (recommended — gives a free, permanent `https://<your-host>.ts.net` URL) or **cloudflared** (temporary URL)
 
 ### 1. Tailscale One-Time Setup (Recommended for Permanent URL)
@@ -76,11 +76,26 @@ If you want a permanent HTTPS URL that never changes across restarts:
    If Funnel is not enabled on your tailnet yet, Tailscale will print an approval link — open it in your browser and click **Enable Funnel**.
    > Want private tailnet-only access instead of public Funnel? Switch `tunnel.expose` to `"private"` in the Dashboard **Settings** tab (uses `tailscale serve`).
 
-### 2. 1-Line Installer or Manual Setup
-Fastest — install or update with one PowerShell command:
+### 2. Verified Release Installer (Recommended) or Manual Setup
+Install or upgrade from a **tagged stable release** with **SHA-256 verification before execution** (never runs unverified `main` branch scripts):
+
 ```powershell
-irm https://raw.githubusercontent.com/AmajinXLab/gemini-pc-agent/main/install.ps1 | iex
+# 1. Resolve latest stable tag (or pin an explicit tag like $tag = "v1.5.2")
+$tag = (Invoke-RestMethod "https://api.github.com/repos/AmajinXLab/gemini-pc-agent/releases" | Where-Object { -not $_.draft -and -not $_.prerelease } | Select-Object -First 1).tag_name
+$base = "https://github.com/AmajinXLab/gemini-pc-agent/releases/download/$tag"
+$tmp = New-Item -ItemType Directory -Force (Join-Path $env:TEMP ("gpa_" + [Guid]::NewGuid().ToString("N")))
+Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile "$tmp\SHA256SUMS.txt" -UseBasicParsing
+Invoke-WebRequest "$base/install-windows.ps1" -OutFile "$tmp\install-windows.ps1" -UseBasicParsing
+$exp = ((Get-Content "$tmp\SHA256SUMS.txt" | Where-Object { $_ -match 'install-windows\.ps1$' }) -split '\s+')[0].ToLowerInvariant()
+if ((Get-FileHash "$tmp\install-windows.ps1" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $exp) { throw "Checksum mismatch!" }
+powershell -NoProfile -ExecutionPolicy Bypass -File "$tmp\install-windows.ps1" -Tag $tag
 ```
+
+- **Explicit version**: Pass `-Tag v1.5.2` (or set `$env:GPA_TAG = "v1.5.2"`).
+- **Windows Batch Wrapper**: Download `install-windows.bat` from the desired [GitHub Release](https://github.com/AmajinXLab/gemini-pc-agent/releases) — it downloads and verifies `install-windows.ps1` against `SHA256SUMS.txt` from that same release tag before running.
+- **Upgrade safety**: Existing `config.json`, `secret-token.txt`, `admin-token.txt`, `memory.md`, and user data are backed up to `.upgrade_backup_<timestamp>` and never overwritten. Any checksum mismatch or missing entry aborts immediately.
+- **Integrity scope**: `SHA256SUMS.txt` verifies asset integrity within a tagged GitHub Release; independent cryptographic publisher signing (Sigstore/GPG) is deferred.
+
 Or clone and run manually:
 ```powershell
 git clone https://github.com/AmajinXLab/gemini-pc-agent.git
@@ -98,7 +113,7 @@ Other modes:
 powershell -ExecutionPolicy Bypass -File .\start.ps1 -Mode cloudflare  # temporary trycloudflare URL
 powershell -ExecutionPolicy Bypass -File .\start.ps1 -Mode none        # local only (127.0.0.1:8767)
 ```
-Your full MCP URL (`https://<your-host>.ts.net/<TOKEN>/mcp`) is saved to `public-url.txt` and copied to your clipboard automatically.
+Your canonical MCP URL (`https://<your-host>.ts.net/mcp` in default OAuth 2.1 mode, or `https://<your-host>.ts.net/<TOKEN>/mcp` when `auth.mode` is set to `"token"`) is saved to `public-url.txt` and copied to your clipboard automatically.
 
 ### 4. Open Local Admin Dashboard
 Open **`http://127.0.0.1:8768`** in your browser and log in with the token in `admin-token.txt`.
@@ -106,7 +121,8 @@ From here you can toggle **Windows Autostart (ON/OFF)**, set **Access Scope** (`
 
 ### 5. Connect to Gemini Web
 1. Open `gemini.google.com` → **Settings** → **Connected Apps** → **Custom apps** → **Add a custom app**.
-2. Paste your MCP URL: `https://<your-host>.ts.net/<TOKEN>/mcp`
+2. **Default (OAuth 2.1 + PKCE `S256`)**: Paste your clean MCP URL: `https://<your-host>.ts.net/mcp` (no secret in the URL). Gemini discovers `/.well-known/oauth-protected-resource/mcp`, registers via `/oauth/register`, and opens your local PC Agent consent screen — sign in with your OAuth password (or `admin-token.txt` if no custom password is set via `POST /api/oauth/password`, plus TOTP 2FA if enabled) and click **Approve**.
+   - *Secondary fallback (Legacy Static Token)*: For MCP clients that do not support OAuth 2.1, set `"auth": { "mode": "token" }` in `config.json`, restart the agent, and use `https://<your-host>.ts.net/<TOKEN>/mcp`.
 3. Approve the connection — Gemini can now see and invoke your enabled PC tools.
 4. *(Recommended)* Import [gemini-web-skill/SKILL.md](gemini-web-skill/SKILL.md) into your Gemini Web Skill / Gem instructions so Gemini calls `agent_bootstrap` at session startup and uses `prompt_list` / `prompt_get` / `memory_*` reliably (see [gemini-web-verification.md](gemini-web-skill/references/gemini-web-verification.md)).
 
@@ -116,11 +132,19 @@ From here you can toggle **Windows Autostart (ON/OFF)**, set **Access Scope** (`
 
 Works on **Linux Desktop (X11 & Wayland)** and **Headless / VPS servers** using the exact same repository.
 
-### 1. 1-Line Installer or Manual Setup
-Fastest — install or update with one command:
+### 1. Verified Release Installer or Manual Setup
+Install or upgrade from a **tagged stable release** after verifying `SHA256SUMS.txt` (never executes unverified `main` branch scripts):
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AmajinXLab/gemini-pc-agent/main/install.sh | bash
+TAG="$(python3 -c 'import json,urllib.request; rels=json.loads(urllib.request.urlopen("https://api.github.com/repos/AmajinXLab/gemini-pc-agent/releases").read()); print(next(r["tag_name"] for r in rels if not r.get("draft") and not r.get("prerelease")))')"
+BASE="https://github.com/AmajinXLab/gemini-pc-agent/releases/download/${TAG}"
+TMP="$(mktemp -d)" && curl -fsSL "$BASE/SHA256SUMS.txt" -o "$TMP/SHA256SUMS.txt" && curl -fsSL "$BASE/install-linux.sh" -o "$TMP/install-linux.sh"
+(cd "$TMP" && grep ' install-linux\.sh$' SHA256SUMS.txt | sha256sum -c -) && bash "$TMP/install-linux.sh" --tag "$TAG"
+rm -rf "$TMP"
 ```
+
+Pass `--tag v1.5.2` (or `GPA_TAG=v1.5.2`) to pin a specific version. Existing `config.json`, tokens, and user files are backed up to `.upgrade_backup_<timestamp>` and preserved.
+
 Or clone and run manually:
 ```bash
 git clone https://github.com/AmajinXLab/gemini-pc-agent.git
@@ -135,7 +159,7 @@ chmod +x setup.sh start.sh new-token.sh
 
 ### 2. Start & Check the Agent
 ```bash
-./start.sh --mode tailscale    # permanent Tailscale Funnel URL
+./start.sh --mode tailscale    # tailnet-only by default; add --expose public only for intentional Funnel use
 ./start.sh --mode cloudflare   # temporary trycloudflare URL
 ./start.sh --mode none         # local only (127.0.0.1:8767)
 ./start.sh --status            # health check
@@ -162,13 +186,9 @@ chmod +x setup.sh start.sh new-token.sh
 - **Tailscale** for a permanent URL, **cloudflared** for a temporary URL (`brew install cloudflared`), or neither for local-only mode.
 - A **logged-in macOS desktop session** for GUI tools. Shell/files/headless browser operations do not need GUI permissions.
 
-Install/update using the same shell installer as Linux:
+Use this fork's `main` branch for macOS support. The upstream release assets do not include these macOS changes:
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AmajinXLab/gemini-pc-agent/main/install.sh | bash
-```
-Or set up manually:
-```bash
-git clone https://github.com/AmajinXLab/gemini-pc-agent.git
+git clone https://github.com/BAOXIAOPAI/gemini-pc-agent.git
 cd gemini-pc-agent
 chmod +x setup.sh start.sh new-token.sh install-autostart.sh
 ./setup.sh
@@ -180,14 +200,14 @@ For Tailscale, [install the macOS app](https://tailscale.com/download/mac), open
 ### 2. Start, Diagnose & Connect
 
 ```bash
-./start.sh --mode tailscale    # permanent Tailscale Funnel URL
+./start.sh --mode tailscale    # tailnet-only by default; add --expose public only for intentional Funnel use
 ./start.sh --mode cloudflare   # temporary trycloudflare URL
 ./start.sh --mode none         # local only
 ./start.sh --status
 ./start.sh --doctor            # read-only checks, including macOS tool/TCC guidance
 ./start.sh --doctor --json
 ```
-Open **`http://127.0.0.1:8768`**, log in with `admin-token.txt`, configure at least one allowed project folder and a security preset (e.g. `read_only` or `safe_coding` — fresh installs default to deny-all `0 Tools` for safety), and connect Gemini Web using the MCP URL in `public-url.txt` (also copied using `pbcopy` when a tunnel URL is available). The default node name is **`MacOSPCAgent`**; override `server.name` in Settings if desired.
+Open **`http://127.0.0.1:8768`**, log in with `admin-token.txt`, configure at least one allowed project folder and a security preset under **Security → Profiles & Scope** (e.g. `read_only` or `safe_coding` — fresh installs default to deny-all `0 Tools` for safety), and connect Gemini Web using the MCP URL in `public-url.txt` (also copied using `pbcopy` when a tunnel URL is available). OAuth 2.1 uses a clean `/mcp` URL; legacy mode uses a token-bearing URL that must stay private. The default node name is **`MacOSPCAgent`**; override `server.name` in Settings if desired.
 
 ### 3. Grant macOS GUI Permissions (TCC)
 
@@ -239,17 +259,20 @@ The Dashboard's autostart toggle and this script delegate to the same `platform_
 
 ## Verification Tests
 
+All CI and release builds share the same reusable quality gate ([`.github/workflows/security-gate.yml`](.github/workflows/security-gate.yml)) across **Windows** and **Ubuntu** (`Python 3.11 – 3.13`) and **macOS** (`Python 3.12`), plus **Browser SSRF** runtime tests (`Python 3.12` + Playwright Chromium):
+
+- **Core, M7 & Security Suites (Cross-Platform)**: `test_release_gate.py`, `test_platform_os.py`, `test_tailscale_isolation.py`, `test_process_supervisor.py`, `test_file_writing_compat.py`, `test_linux_parity.py`, `test_doctor.py`, `test_restart_resilience.py`, `test_package1_fresh_install.py`, `test_egress_proxy_http.py`, `test_egress_proxy_resource.py`, `test_installer_integrity.py`, `test_migration_preview.py`, `test_phase0_security.py`, `test_phase8_context.py`, `test_symlink_junction_containment.py`, `test_dns_rebinding.py`, and isolated legacy integration suites (`test_auth.py` – `test_phase7.py`).
+- **Platform-Specific Checks**: `bash -n *.sh` + POSIX guardrails run on **Linux and macOS**; PowerShell AST syntax checks (`*.ps1`) run on **Windows**.
+- **macOS & Dashboard**: `tests/test_macos_*.py` cover platform parity, native tools, shell operations, and Dashboard behavior; `tests/test_web_i18n.cjs` checks English and Chinese keys and placeholders.
+- **Browser Runtime Suite (Requires Chromium)**: `pytest tests/test_browser_ssrf_runtime.py -v` after `playwright install chromium`.
+- **Release Gate**: `.github/workflows/release.yml` resolves the exact tag `commit_sha`, runs `security-gate.yml` against that SHA, and publishes assets only after all mandatory gates pass.
+
 ```powershell
-.\.venv\Scripts\python.exe .\tests\test_auth.py https://<your-host>.ts.net (Get-Content .\secret-token.txt -Raw).Trim()
-.\.venv\Scripts\python.exe .\tests\test_tools.py (Get-Content .\public-url.txt -Raw).Trim()
-.\.venv\Scripts\python.exe .\tests\test_guardrails.py
-.\.venv\Scripts\python.exe .\tests\test_phase3.py
-.\.venv\Scripts\python.exe .\tests\test_phase4.py
-.\.venv\Scripts\python.exe .\tests\test_phase5.py
-.\.venv\Scripts\python.exe .\tests\test_phase6a.py
-.\.venv\Scripts\python.exe .\tests\test_phase6b.py
-.\.venv\Scripts\python.exe .\tests\test_phase7.py
-.\.venv\Scripts\python.exe .\tests\test_phase8_context.py
+.\.venv\Scripts\python.exe -u release_gate.py
+.\.venv\Scripts\python.exe -u tests\test_phase0_security.py
+.\.venv\Scripts\python.exe -u tests\test_egress_proxy_http.py
+.\.venv\Scripts\python.exe -u tests\test_egress_proxy_resource.py
+.\.venv\Scripts\python.exe -u -m pytest tests\test_browser_ssrf_runtime.py -v
 ```
 
 ## Troubleshooting: Frequent Disconnects

@@ -51,6 +51,8 @@ HARD_PROTECTED_FILENAMES = {
     "secret-token.txt",
     "admin-token.txt",
     "admin-totp.txt",
+    "oauth_store.json",
+    "oauth-password.txt",
 }
 
 # Phase 0 Package 2: Three-layer protected paths
@@ -67,6 +69,8 @@ _CANONICAL_PROTECTED_RELATIVE = {
     "secret-token.txt",
     "admin-token.txt",
     "admin-totp.txt",
+    "oauth_store.json",
+    "oauth-password.txt",
     "AGENT_RULES.md",
     "GEMINI.md",
     "public-url.txt",
@@ -1002,6 +1006,8 @@ def _active_agent_secrets() -> list[tuple[str, str]]:
     if env_tok:
         secrets_list.append(("GEMINI_AGENT_TOKEN", env_tok))
     for fname in HARD_PROTECTED_FILENAMES:
+        if fname.endswith(".json"):
+            continue
         fp = BASE_DIR / fname
         if fp.exists():
             try:

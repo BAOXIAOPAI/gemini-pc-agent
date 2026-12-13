@@ -30,21 +30,23 @@ def _builtin_profiles() -> list[dict[str, Any]]:
     for t in security.TOOL_CATALOG:
         if t.get("read_only"):
             read_only_policy[t["name"]] = "allow"
+
+    # M7-P1 (F-02): safe_coding is fail-closed by default (deny unknown/external tools,
+    # allow read-only tools, require approval for mutating/destructive operations, never fallback to full).
+    safe_coding_policy = {
+        t["name"]: ("allow" if t.get("read_only") else "ask")
+        for t in security.TOOL_CATALOG
+    }
     return [
         {
             "id": "safe_coding",
             "name": "Safe Coding Agent",
-            "description": "Balanced coding mode: project scope (if folders configured), 'ask' before destructive deletes/kills, Coding persona.",
+            "description": "Least-privilege coding mode: project scope (never falls back to full), read-only allowed, 'ask' with approval for mutating/destructive tools, Coding persona.",
             "builtin": True,
-            "default_policy": "allow",
-            "require_approval": False,
-            "tool_policy": {
-                "delete_path": "ask",
-                "kill_process": "ask",
-                "lock_screen": "ask",
-                "close_window": "ask",
-            },
-            "access_scope_mode": "project_if_configured",
+            "default_policy": "deny",
+            "require_approval": True,
+            "tool_policy": safe_coding_policy,
+            "access_scope_mode": "project",
             "agent_persona": "coding",
         },
         {
@@ -152,15 +154,15 @@ def apply_profile(profile_id: str) -> dict[str, Any]:
             # Only ensure restrict_global_gui is True for safety
             cur_scope.setdefault("restrict_global_gui", True)
             sec["access_scope"] = cur_scope
-        elif mode_rule == "project_if_configured":
-            new_mode = "project" if projects else "full"
-            cur_scope["mode"] = new_mode
+        elif mode_rule in ("project", "project_if_configured"):
+            # M7-P1 (F-02): Never fall back to 'full' when allowed_projects is empty.
+            cur_scope["mode"] = "project"
             cur_scope["allowed_projects"] = projects
             cur_scope["allowed_apps"] = apps
             cur_scope.setdefault("restrict_global_gui", True)
             sec["access_scope"] = cur_scope
         else:
-            new_mode = mode_rule if mode_rule in ("full", "project", "app", "combined") else "full"
+            new_mode = mode_rule if mode_rule in ("full", "project", "app", "combined") else "project"
             cur_scope["mode"] = new_mode
             cur_scope["allowed_projects"] = projects
             cur_scope["allowed_apps"] = apps
@@ -179,7 +181,14 @@ def apply_profile(profile_id: str) -> dict[str, Any]:
     if persona in ("coding", "assistant", "obsidian"):
         agent_brain.apply_persona_preset(persona)
     security.audit_log("profile_applied", f"id={pid} name={target.get('name', pid)!r}")
-    return {"profile": target, "config": cfg.get_redacted()}
+    out: dict[str, Any] = {"profile": target, "config": cfg.get_redacted()}
+    final_scope = sec.get("access_scope") or {}
+    if final_scope.get("mode") in ("project", "combined") and not (final_scope.get("allowed_projects") or []):
+        out["onboarding_notice"] = (
+            "No approved workspace folders configured yet. Project-scoped file, Git, and shell operations "
+            "remain restricted until you add allowed project folders in Security -> Profiles & Scope."
+        )
+    return out
 
 
 def delete_custom_profile(profile_id: str) -> tuple[bool, str]:

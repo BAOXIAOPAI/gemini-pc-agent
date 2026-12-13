@@ -268,6 +268,122 @@ def run_doctor_tests() -> int:
             f"rc={proc.returncode} keys={list(parsed_cli.keys())}",
         )
 
+        # === D6 & D7: Allowlisted Diagnostic Bundle & Canary Secret Leakage ===
+        print("\n=== D6-D7: Diagnostic Bundle Allowlist & Canary Secret Leakage ===")
+        sb_bundle = tdp / "bundle_sb"
+        (sb_bundle / "logs").mkdir(parents=True, exist_ok=True)
+        (sb_bundle / "VERSION").write_text("1.6.0-test\n", encoding="utf-8")
+        (sb_bundle / "config.json").write_text(json.dumps(c1, indent=2) + "\n", encoding="utf-8")
+
+        canary_mcp = "CANARY_MCP_SECRET_T030_987654321"
+        canary_adm = "CANARY_ADMIN_SECRET_T030_123456789"
+        canary_totp = "CANARYTOTPSECRET32"
+        canary_mem = "CANARY_MEMORY_PRIVATE_NOTE_T030_DO_NOT_LEAK"
+        canary_rules = "CANARY_AGENT_RULES_PRIVATE_T030"
+        canary_prompt = "CANARY_PROMPT_PRIVATE_T030"
+        canary_env = "CANARY_ENV_TOKEN_T030_XYZ987"
+        canary_apikey = "sk-canary1234567890abcdef123456"
+
+        (sb_bundle / "secret-token.txt").write_text(canary_mcp + "\n", encoding="utf-8")
+        (sb_bundle / "admin-token.txt").write_text(canary_adm + "\n", encoding="utf-8")
+        (sb_bundle / "admin-totp.txt").write_text(canary_totp + "\n", encoding="utf-8")
+        (sb_bundle / "memory.md").write_text(canary_mem + "\n", encoding="utf-8")
+        (sb_bundle / "AGENT_RULES.md").write_text(canary_rules + "\n", encoding="utf-8")
+        (sb_bundle / "prompts.json").write_text(json.dumps({"p": canary_prompt}), encoding="utf-8")
+
+        (sb_bundle / "logs" / "server.err.log").write_text(
+            f"MCP initialize ok\nLeaked token {canary_mcp}\nAdmin {canary_adm}\nKey {canary_apikey}\n",
+            encoding="utf-8",
+        )
+        (sb_bundle / "logs" / "watchdog.log").write_text("Watchdog started cleanly\n", encoding="utf-8")
+        (sb_bundle / "logs" / "tunnel.log").write_text("Tunnel mode private\n", encoding="utf-8")
+        (sb_bundle / "logs" / "actions.log").write_text("NON_ALLOWLISTED_ACTION_LOG\n", encoding="utf-8")
+
+        old_env_tok = os.environ.get("GEMINI_AGENT_TOKEN")
+        os.environ["GEMINI_AGENT_TOKEN"] = canary_env
+        try:
+            bundle_out_path = tdp / "out" / "diag_bundle.json"
+            written_path, bundle_obj = doctor.write_diagnostic_bundle(
+                base_dir=sb_bundle,
+                output_path=bundle_out_path,
+                report=healthy_report,
+            )
+            bundle_raw = written_path.read_text(encoding="utf-8")
+        finally:
+            if old_env_tok is None:
+                os.environ.pop("GEMINI_AGENT_TOKEN", None)
+            else:
+                os.environ["GEMINI_AGENT_TOKEN"] = old_env_tok
+
+        check(
+            "D6: Diagnostic bundle uses strict allowlist (version, os, doctor, config, allowlisted logs only)",
+            written_path.is_file()
+            and bundle_obj.get("schema") == "diagnostic-bundle-v1"
+            and bundle_obj.get("version") == "1.6.0-test"
+            and set((bundle_obj.get("logs") or {}).keys()) == set(doctor.BUNDLE_ALLOWLIST_LOGS)
+            and "NON_ALLOWLISTED_ACTION_LOG" not in bundle_raw
+            and "MCP initialize ok" in bundle_raw
+            and (bundle_obj.get("config") or {}).get("auth", {}).get("token_present") is True,
+        )
+        canaries = [canary_mcp, canary_adm, canary_totp, canary_mem, canary_rules, canary_prompt, canary_env, canary_apikey]
+        leaked = [c for c in canaries if c in bundle_raw]
+        check(
+            "D7: Zero canary secret/memory/rules/prompt/env leakage in diagnostic bundle",
+            len(leaked) == 0 and "[REDACTED]" in bundle_raw,
+            f"leaked={leaked}",
+        )
+
+        # === D8: GitHub Issue Templates ===
+        print("\n=== D8: GitHub Issue Templates ===")
+        bug_tpl = ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml"
+        disc_tpl = ROOT / ".github" / "ISSUE_TEMPLATE" / "mcp_disconnect.yml"
+        bug_txt = bug_tpl.read_text(encoding="utf-8") if bug_tpl.is_file() else ""
+        disc_txt = disc_tpl.read_text(encoding="utf-8") if disc_tpl.is_file() else ""
+        check(
+            "D8: Issue templates exist with version/OS/transport/Tailscale fields & secret exclusion warning",
+            bug_tpl.is_file()
+            and disc_tpl.is_file()
+            and "secret-token.txt" in bug_txt
+            and "secret-token.txt" in disc_txt
+            and "context compression" in disc_txt.lower()
+            and "idle" in disc_txt.lower()
+            and "restart" in disc_txt.lower()
+            and "tailscale" in disc_txt.lower(),
+        )
+
+        # === D9: CLI --bundle & Startup Wrapper Integration ===
+        print("\n=== D9: CLI --bundle & Wrapper Integration ===")
+        check(
+            "D9: start.ps1 exposes -Bundle & -Output before New-Item $Logs",
+            "[switch]$Bundle" in ps1_text
+            and ps1_text.index("if ($Bundle)") < ps1_text.index("New-Item -ItemType Directory -Force -Path $Logs"),
+        )
+        sh_bytes_now = (ROOT / "start.sh").read_bytes()
+        sh_text_now = sh_bytes_now.decode("utf-8", errors="replace")
+        check(
+            "D9: start.sh exposes --bundle before stop_all() with pure LF",
+            "--bundle" in sh_text_now
+            and b"\r" not in sh_bytes_now
+            and sh_text_now.index('if [[ "$ACTION" == "bundle" ]]; then') < sh_text_now.index("stop_all()"),
+        )
+        cli_bundle_file = tdp / "cli_bundle.json"
+        proc_bundle = subprocess.run(
+            [sys.executable, "-u", str(ROOT / "doctor.py"), "--base-dir", str(sb_bundle), "--bundle", "--output", str(cli_bundle_file)],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        cli_bundle_raw = cli_bundle_file.read_text(encoding="utf-8") if cli_bundle_file.is_file() else ""
+        check(
+            "D9: CLI `doctor.py --bundle --output` writes redacted bundle & prompts user to review before sharing",
+            proc_bundle.returncode in (0, 1)
+            and cli_bundle_file.is_file()
+            and "review" in proc_bundle.stdout.lower()
+            and all(c not in cli_bundle_raw for c in [canary_mcp, canary_adm, canary_totp, canary_mem, canary_apikey])
+            and canary_mcp not in proc_bundle.stdout,
+            f"rc={proc_bundle.returncode}",
+        )
+
     check("Zero production runtime delta", prod_before == _snapshot_prod())
     print(f"\n=== M5 Doctor Diagnostic Checks Finished: FAILS={FAILS} ===")
     return FAILS

@@ -30,7 +30,8 @@ PERSONA_PRESETS: dict[str, dict[str, str]] = {
             "2. **Minimal & clean diffs**: Reuse existing helpers and conventions; avoid duplicating logic or rewriting unrelated code.\n"
             "3. **Verify every change**: Run relevant tests, linters, or build commands after editing and report exact observed outputs.\n"
             "4. **Safety first**: Double-check destructive file or shell operations and clearly explain side effects.\n"
-            "5. **Memory hygiene**: Record durable user preferences or project facts in `memory.md` when asked.\n"
+            "5. **Windows PowerShell quoting**: Never put raw Markdown backticks inside PowerShell double-quoted strings (`\"...\"` or `@\"...\"@`, where `` ` `` is an escape character). Use single-quoted literals (`'...'` or `@'...'@`) or write files via `write_file` and pass `--body-file` / `-F`.\n"
+            "6. **Memory hygiene**: Record durable user preferences or project facts in `memory.md` when asked.\n"
         ),
     },
     "assistant": {

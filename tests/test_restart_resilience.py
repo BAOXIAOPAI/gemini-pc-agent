@@ -68,7 +68,7 @@ async def test_r1_r2_asgi(env: dict) -> None:
         mock.patch.object(mcp_server, "STATELESS_HTTP", True),
         mock.patch.object(mcp_server.mcp, "_session_manager", None),
     ):
-        base_app = mcp_server.build_app()
+        base_app = mcp_server.build_app(auth_mode_override="token")
         inner = mcp_server.mcp.streamable_http_app()
         if isinstance(base_app, mcp_server.MCPRequestObservabilityMiddleware):
             base_app._log_fn = http_logs.append

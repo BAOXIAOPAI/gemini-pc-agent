@@ -28,9 +28,10 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from unittest import mock
@@ -45,6 +46,17 @@ import tailscale_manager as tsm
 CATEGORIES = ("System", "Processes", "Networking", "Security", "GUI", "Endpoints")
 VALID_STATUSES = ("PASS", "WARN", "FAIL")
 _RANK = {"PASS": 0, "WARN": 1, "FAIL": 2}
+BUNDLE_ALLOWLIST_LOGS = ("server.err.log", "watchdog.log", "tunnel.log")
+BUNDLE_EXCLUDED_ITEMS = (
+    "secret-token.txt",
+    "admin-token.txt",
+    "admin-totp.txt",
+    "memory.md",
+    "AGENT_RULES.md",
+    "prompts.json",
+    "environment_variables",
+    "raw_tool_arguments",
+)
 
 
 def _make_check(category: str, name: str, status: str, detail: str) -> dict[str, str]:
@@ -813,14 +825,138 @@ def format_doctor_report(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _scrub_value(val: Any, extra_secrets: list[str]) -> Any:
+    """Recursively scrub strings in dicts/lists using `_scrub_text`."""
+    if isinstance(val, str):
+        return _scrub_text(val, extra_secrets)
+    if isinstance(val, list):
+        return [_scrub_value(item, extra_secrets) for item in val]
+    if isinstance(val, dict):
+        return {str(k): _scrub_value(v, extra_secrets) for k, v in val.items()}
+    return val
+
+
+def _sanitize_config_for_bundle(
+    base_dir: Path,
+    config_data: dict[str, Any],
+    extra_secrets: list[str],
+) -> dict[str, Any]:
+    """Return a read-only, secret-redacted config snapshot matching `get_redacted()` semantics."""
+    sanitized = copy.deepcopy(config_data)
+    auth_file = base_dir / Path(str((sanitized.get("auth") or {}).get("token_file", "secret-token.txt") or "secret-token.txt")).name
+    admin_file = base_dir / Path(str((sanitized.get("admin") or {}).get("token_file", "admin-token.txt") or "admin-token.txt")).name
+    sanitized.setdefault("auth", {})["token_present"] = (
+        auth_file.is_file() and bool(auth_file.read_text(encoding="utf-8-sig").strip())
+    )
+    sanitized.setdefault("admin", {})["token_present"] = (
+        admin_file.is_file() and bool(admin_file.read_text(encoding="utf-8-sig").strip())
+    )
+    return _scrub_value(sanitized, extra_secrets)
+
+
+def _read_log_tail_redacted(
+    log_path: Path,
+    max_lines: int,
+    extra_secrets: list[str],
+) -> list[str]:
+    """Read up to `max_lines` trailing lines from an allowlisted log file and redact secrets."""
+    if max_lines <= 0 or not log_path.is_file():
+        return []
+    try:
+        raw_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    return [_scrub_text(line, extra_secrets) for line in raw_lines[-max_lines:]]
+
+
+def build_diagnostic_bundle(
+    base_dir: Path | None = None,
+    *,
+    max_log_lines: int = 200,
+    report: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a strictly allowlisted, secret-redacted diagnostic bundle without mutating `base_dir`."""
+    base = Path(base_dir).resolve() if base_dir is not None else cfg.BASE_DIR
+    config_data, cfg_state, _ = _read_config_readonly(base)
+    secrets_list = _collect_secrets_readonly(base, config_data)
+    doc_report = report if report is not None else run_doctor(base_dir=base)
+
+    version_file = base / "VERSION"
+    version_str = "unknown"
+    if version_file.is_file():
+        try:
+            version_str = version_file.read_text(encoding="utf-8-sig").strip() or "unknown"
+        except OSError:
+            version_str = "unknown"
+
+    logs_dir = base / "logs"
+    logs_payload: dict[str, list[str]] = {}
+    for fname in BUNDLE_ALLOWLIST_LOGS:
+        logs_payload[fname] = _read_log_tail_redacted(logs_dir / fname, max_log_lines, secrets_list)
+
+    return {
+        "schema": "diagnostic-bundle-v1",
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "version": _scrub_text(version_str, secrets_list),
+        "os": {
+            "family": pos.os_family(),
+            "system": platform.system(),
+            "release": platform.release(),
+            "machine": platform.machine(),
+            "python": platform.python_version(),
+        },
+        "config_state": cfg_state,
+        "doctor": _scrub_value(doc_report, secrets_list),
+        "config": _sanitize_config_for_bundle(base, config_data, secrets_list),
+        "logs": logs_payload,
+        "excluded_sensitive_files": list(BUNDLE_EXCLUDED_ITEMS),
+    }
+
+
+def write_diagnostic_bundle(
+    base_dir: Path | None = None,
+    output_path: Path | None = None,
+    *,
+    max_log_lines: int = 200,
+    report: dict[str, Any] | None = None,
+) -> tuple[Path, dict[str, Any]]:
+    """Write the redacted diagnostic bundle to a local file for user review before sharing."""
+    bundle = build_diagnostic_bundle(base_dir=base_dir, max_log_lines=max_log_lines, report=report)
+    if output_path is None:
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        out_path = Path(tempfile.gettempdir()) / f"gemini-pc-agent-diagnostics-{ts}.json"
+    else:
+        out_path = Path(output_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(bundle, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    try:
+        pos.restrict_file_permissions(out_path)
+    except Exception:
+        pass
+    return out_path, bundle
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Gemini PC Agent read-only self-diagnostic doctor")
     parser.add_argument("--base-dir", default="", help="Project base directory (default: repo root)")
     parser.add_argument("--json", action="store_true", help="Output JSON report instead of formatted text")
+    parser.add_argument(
+        "--bundle",
+        action="store_true",
+        help="Write a local, strictly allowlisted, secret-redacted diagnostic bundle for issue reporting",
+    )
+    parser.add_argument("--output", default="", help="Optional output path when using --bundle")
     args = parser.parse_args(argv)
 
     base = Path(args.base_dir) if args.base_dir else cfg.BASE_DIR
     report = run_doctor(base_dir=base)
+    if args.bundle:
+        out_arg = Path(args.output) if args.output else None
+        out_path, _ = write_diagnostic_bundle(base_dir=base, output_path=out_arg, report=report)
+        print(f"Diagnostic bundle written to: {out_path}")
+        print("IMPORTANT: Please review this file locally before sharing or attaching it to a GitHub issue.")
+        return 1 if (report.get("summary") or {}).get("fail", 0) > 0 else 0
+
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:

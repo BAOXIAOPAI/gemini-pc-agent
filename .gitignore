@@ -31,6 +31,8 @@ profiles.json
 secret-token.txt
 admin-token.txt
 admin-totp.txt
+oauth_store.json
+oauth-password.txt
 
 # Local design source files
 *.figcraft
@@ -41,3 +43,11 @@ logs/server.pid
 logs/.graceful-stop-*
 config.json.backup_v1_*
 config.json.corrupt.*
+
+# Promo video build artifacts & dependencies
+promo-video/node_modules/
+promo-video/out/
+promo-video/.remotion/
+
+# Syncthing conflict files
+*.sync-conflict-*

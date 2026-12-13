@@ -1,5 +1,55 @@
 # Changelog — Gemini PC Agent
 
+## [1.7.0] — 2026-12-12
+
+### OAuth 2.1 + PKCE `S256` Authentication (`#4`, `#5`)
+- `oauth_server.py`, `server.py`, `admin.py`, `config.py`, `config.example.json`, `security.py`, `start.ps1`, `start.sh`, `README.md`, `tests/test_oauth21.py`: added standards-compliant **OAuth 2.1 + PKCE `S256`** authentication (`RFC 9728`, `RFC 8414`, `RFC 7591`, `RFC 9207`, `RFC 8707`, `RFC 7009`) as the default for new installations (`auth.mode = "oauth"`), featuring a zero-JS consent UI (PBKDF2-SHA256 login password or `admin-token.txt` + optional TOTP 2FA), rotating refresh tokens with concurrent-refresh grace and post-grace replay revocation, Admin OAuth grant/password management APIs, and Emergency Kill token revocation.
+- `config.py`, `start.ps1`, `tests/test_package1_fresh_install.py`: added backward-compatible upgrade handling so existing pre-`v1.7.0` `config.json` files (containing `auth.token_file` without `auth.mode`) automatically preserve `auth.mode = "token"` without breaking existing static-token MCP connections.
+
+### PowerShell Backtick Corruption Guard (`#6`, `#7`)
+- `platform_os.py`, `process_supervisor.py`, `server.py`, `tools/jobs.py`, `agent_brain.py`, `gemini-web-skill/SKILL.md`, `tests/test_powershell_backtick_guard.py`: added a quote-aware PowerShell pre-execution lexer (`detect_powershell_backtick_risk`) and `ProcessSupervisor` enforcement to block unescaped Markdown inline-code spans and fenced code blocks inside double-quoted strings (`"..."`) and expandable here-strings (`@"..."@`), paired with proactive agent quoting guidance.
+
+### Watchdog Hot-Reload & Windows Subprocess Stability (`#8`)
+- `admin.py`, `watchdog.py`, `tests/test_tailscale_isolation.py`: synced `logs/runtime.json` on Dashboard config save/reset, removed `tunnel.expose` from `RESTART_REQUIRED_PATHS`, and added `config.json` mtime-based hot-reloading in `watchdog.py` so `tunnel.expose` changes (`private` ↔ `public`) reconcile immediately without reverting Tailscale Funnel.
+- `process_supervisor.py`, `platform_os.py`: prevented Windows PowerShell `stdin` hangs (`stdin=asyncio.subprocess.DEVNULL`, `-InputFormat None`) and preserved `PSMODULEPATH`, `APPDATA`, and `LOCALAPPDATA` in `filter_subprocess_env()`.
+
+## [1.6.1] — 2026-12-10
+
+### Bug Fixes
+- `watchdog.py`: preserved `GEMINI_AGENT_TOKEN` when spawning/restarting `server.py` on Linux under sanitized `pos.gui_env()` (preventing `/<token>/mcp` HTTP 404 after full restarts while keeping other secrets stripped and leaving `spawn_admin()` sanitized).
+- `tests/test_linux_parity.py`: added isolated regression checks verifying Linux `watchdog.spawn_server()` token forwarding, `os.environ` fallback, and `watchdog.spawn_admin()` secret isolation.
+
+## [1.6.0] — 2026-12-08
+
+### Security Defaults & Onboarding (`M7` / Package 1)
+- `config.py`, `config.example.json`, `profiles.py`, `setup.ps1`, `setup.sh`, `web/index.html`, `web/app.js`: aligned fresh-install defaults and the `safe_coding` profile with least-privilege (`default_policy="deny"`, `require_approval=true`, `access_scope.mode="project"`, `allowed_projects=[]`, `tunnel.expose="private"`), added workspace onboarding guidance, and gated public Tailscale Funnel exposure on explicit opt-in consent while preserving existing user configs and tokens.
+
+### Egress Proxy Reliability & Overload Protection (`M7` / Packages 2–3 + Post-Audit Fixes)
+- `tools/egress_proxy.py`: fixed HTTP request-body framing across single-send, fragmented, and large payloads, enforced strict `Content-Length` / duplicate `Content-Length` / `Transfer-Encoding: chunked` (`400`/`501`) validation, and prevented forwarding of truncated client-disconnected bodies.
+- `tools/egress_proxy.py`: added pre-thread `BoundedSemaphore(_MAX_CONNECTIONS=64)` admission control (`503 Service Unavailable`) and separate `time.monotonic()` idle deadlines across HTTP (`30s`), HTTPS `CONNECT` (`120s`), and WebSocket (`300s`) tunnels.
+- `tools/egress_proxy.py`: added clean `SHUT_WR` half-close and bounded monotonic overload drain (`_OVERLOAD_DRAIN_DEADLINE=0.04s`, `_OVERLOAD_DRAIN_MAX_BYTES=65536`) in `_send_overload_503()` to prevent Windows Winsock RST (`WinError 10053`) without allowing slow-drip clients to block the accept loop.
+
+### CI Matrix, Release Gate & Installer Supply Chain (`M7` / Packages 4–5)
+- `.github/workflows/security-gate.yml`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `README.md`: extracted a shared reusable security-gate workflow run across Windows and Linux at the exact commit SHA and synchronized `README.md` Python version claims (`3.11 – 3.13`) with tested CI coverage.
+- `.github/workflows/release.yml`, `install.ps1`, `install.sh`, `README.md`: pinned installers (`install.ps1`, `install.sh`, `install-windows.bat`) to stable release tags (removing mutable `main` fallbacks), added `SHA256SUMS.txt` generation and fail-closed verification before extraction, and added backup/preservation for existing user configs and tokens.
+
+### Documentation, Migration Preview & Diagnostics (`M7` / Packages 6–7)
+- `README.md`, `config.py`, `admin.py`, `web/index.html`, `web/app.js`: synchronized built-in MCP tool inventory (`62` Windows / `60` Linux), documented `write_template_file` and Windows-only UIA tools (`inspect_ui`, `click_element`), and added redacted v1-to-v2 Migration Preview with `409 stale_preview` fingerprint enforcement.
+- `doctor.py`, `start.ps1`, `start.sh`, `.github/ISSUE_TEMPLATE/`: added strictly allowlisted, secret-redacted local diagnostic bundle generation (`doctor.py --bundle`, `start.ps1 -Bundle`, `start.sh --bundle`) with user-review prompt and added `bug_report.yml` / `mcp_disconnect.yml` GitHub Issue Forms.
+
+## [1.5.2] — 2026-12-07
+
+### Bug Fixes
+- `config.example.json`: updated `"version": 1` to `"version": 2` (reported in Issue #1) so fresh installations are no longer stuck in pending-migration fail-closed mode (`tools_visible: 0`) after choosing a security profile.
+- `release_gate.py`: enforced `config.example.json` `version == config.SCHEMA_VERSION` in `validate_config_example()` to prevent schema version drift in future releases.
+
+## [1.5.1] — 2026-12-07
+
+### Admin Dashboard Simplification & Realtime Logs
+- `web/index.html`, `web/style.css`, `web/i18n.js`: consolidated sidebar navigation from 11 to 7 main tabs with sub-tabs (`Tools` → *Built-in Tools* / *External MCP*; `Security` → *Profiles & Scope* / *Guardrails & 2FA* / *Undo Stack*; `Workspace` → *Prompts & Memory* / *Scheduled Tasks* / *Gallery & Jobs*; `Logs` → *System Logs* / *Audit Log*) and removed duplicate controls (*Quick Controls* panel, sidebar *Restart Agent* button, duplicate *Security Profile* switcher in Tools, duplicate *Default Policy* selector in Settings, and duplicate `actions.log` option in System Logs).
+- `web/app.js`: persisted active tab, sub-tab, and selected log file in `localStorage` and URL hash (`#<tab>/<subtab>`) so refreshing stays on the last opened view.
+- `web/index.html`, `web/app.js`: added `Live (2s)` auto-refresh polling with `LIVE`/`PAUSED` status indicator and `Auto-scroll` in *System Logs*, plus live SSE row updates in *Audit Log*.
+
 ## [1.5.0] — 2026-12-07
 
 ### Prerelease & Cross-Platform CI Fixes (post `-rc.1`)

@@ -34,14 +34,44 @@ Write-Output "[3/5] Installing pinned dependencies from requirements.txt..."
 & $venvPy -m pip install --upgrade pip -q
 & $venvPy -m pip install -r (Join-Path $Root "requirements.txt") -q
 
-# 4. Create config.json from config.example.json if missing
+# 4. Generate conservative config.json if missing (never overwrite existing config)
 $cfgPath = Join-Path $Root "config.json"
-$examplePath = Join-Path $Root "config.example.json"
-if ((-not (Test-Path $cfgPath)) -and (Test-Path $examplePath)) {
-    Copy-Item $examplePath $cfgPath
-    Write-Output "[4/5] Created config.json from config.example.json."
+$createdFreshConfig = $false
+if (-not (Test-Path $cfgPath)) {
+    & $venvPy -c "import config; config.ensure_exists()"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to initialize config.json."
+        exit 1
+    }
+    $createdFreshConfig = $true
+    Write-Output "[4/5] Created conservative config.json (default_policy=deny, scope=project, tunnel.expose=private)."
 } else {
     Write-Output "[4/5] config.json already exists (kept intact)."
+}
+
+# Explicit opt-in for public Tailscale Funnel (interactive fresh install only; default = private)
+if ($createdFreshConfig) {
+    $isInteractive = $false
+    try {
+        $isInteractive = [Environment]::UserInteractive -and (-not [Console]::IsInputRedirected)
+    } catch {
+        $isInteractive = $false
+    }
+    if ($isInteractive) {
+        Write-Output ""
+        Write-Output "=== Optional Public Exposure (Tailscale Funnel) ==="
+        Write-Output "By default, tunnel.expose is set to 'private' (Tailscale Serve, tailnet-only)."
+        Write-Output "WARNING: Enabling public Funnel exposes MCP service (127.0.0.1:8767) on public HTTPS."
+        Write-Output "         Anyone outside your tailnet who reaches your Funnel URL can attempt requests (token-gated)."
+        Write-Output "         You can disable it anytime in Dashboard -> Settings (Tunnel Expose = private) or 'tailscale funnel --https=443 off'."
+        $ans = Read-Host "Enable public Tailscale Funnel now? [y/N]"
+        if ($ans -match '^(y|yes)$') {
+            & $venvPy -c "import config; config.set_value('tunnel.expose', 'public')"
+            Write-Output "  -> Public Tailscale Funnel enabled (tunnel.expose=public)."
+        } else {
+            Write-Output "  -> Kept private Tailscale mode (tunnel.expose=private)."
+        }
+    }
 }
 
 # 5. Generate MCP & Admin tokens (user-only ACL)
@@ -55,10 +85,16 @@ if (-not (Test-Path (Join-Path $Root "admin-token.txt"))) {
 
 Write-Output ""
 Write-Output "=== Setup Complete! ==="
+Write-Output "Workspace Onboarding (Least-Privilege Default):"
+Write-Output "  - No workspace folders are approved yet (allowed_projects = [])."
+Write-Output "  - Project-scoped file, Git, and shell operations are restricted until you add folder(s)"
+Write-Output "    in Dashboard -> Security -> Profiles & Scope."
+Write-Output ""
 Write-Output "Next steps:"
 Write-Output "  1. Start the agent:"
 Write-Output "       powershell -ExecutionPolicy Bypass -File .\start.ps1 -Mode tailscale"
 Write-Output "     (or -Mode cloudflare for temporary URL, or -Mode none for local-only)"
 Write-Output "  2. Open Local Admin Dashboard:"
 Write-Output "       http://127.0.0.1:8768  (login using token in admin-token.txt)"
-Write-Output "  3. Paste the copied MCP URL into Gemini Web -> Settings -> Connected Apps -> Add custom app."
+Write-Output "  3. Add your project folder(s) under Security -> Profiles & Scope."
+Write-Output "  4. Paste the copied MCP URL into Gemini Web -> Settings -> Connected Apps -> Add custom app."

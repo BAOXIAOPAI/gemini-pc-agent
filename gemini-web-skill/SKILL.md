@@ -18,6 +18,7 @@ description: Autonomous PC control and workspace orchestration skill for Gemini 
 - Rely **only** on `runtime_environment` from `agent_bootstrap` (or `get_system_info` / `get_screen_info`) to determine the live execution OS, architecture, shell, and display mode (`windows`, `x11`, `wayland`, or `headless`).
 - Never assume Windows when the active runtime is Linux (or vice versa), and distinguish between a repository's cross-platform code and the current execution host.
 - Respect platform limits: `inspect_ui` / `click_element` are Windows-only; screen/mouse/keyboard/window tools require an active GUI display session; `obsidian_*` tools are confined to `features.obsidian_vault_dir`.
+- **Windows PowerShell quoting safety**: PowerShell treats backtick (`` ` ``) as an escape character inside double-quoted strings (`"..."` and `@"..."@`), silently stripping inline-code backticks or turning `` `a ``/`` `b ``/`` `f ``/`` `n ``/`` `r ``/`` `t `` into control characters. For Markdown, PR/issue bodies, commit messages, or scripts containing backticks, always use single-quoted literals (`'...'` or `@'...'@`), double backticks (`` `` ``), or write a file with `write_file` and pass `--body-file` / `-F`.
 
 ## Prompt Library Workflow (`prompts.json`)
 - `agent_bootstrap` provides metadata only (`id`, `title`, `tags`, `description`).

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -242,10 +244,75 @@ def main() -> int:
     # 9. Admin integration & routes
     check("ADMIN: RESTART_REQUIRED_PATHS contains tunnel.https_port", "tunnel.https_port" in admin.RESTART_REQUIRED_PATHS)
     check("ADMIN: RESTART_REQUIRED_PATHS contains tunnel.force_overwrite", "tunnel.force_overwrite" in admin.RESTART_REQUIRED_PATHS)
+    check("ADMIN: tunnel.expose is hot-reloaded (not in RESTART_REQUIRED_PATHS)", "tunnel.expose" not in admin.RESTART_REQUIRED_PATHS)
     app = admin.build_app()
     inner_app = getattr(app, "app", app)
     route_paths = {getattr(r, "path", "") for r in getattr(inner_app, "routes", [])}
     check("ADMIN: /api/tunnel/status route registered", "/api/tunnel/status" in route_paths, str(sorted(p for p in route_paths if "tunnel" in p)))
+
+    # 10. Issue #8 regression: watchdog hot-reloads tunnel.expose & admin syncs runtime.json
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_root = Path(tmpdir)
+        tmp_cfg_path = tmp_root / "config.json"
+        orig_cfg_file = cfg.CONFIG_FILE
+        orig_load = cfg.load
+        orig_save = cfg.save
+        orig_mtime = cfg._cached_mtime
+        orig_data = cfg._cached_data
+        try:
+            cfg.CONFIG_FILE = tmp_cfg_path
+            cfg._cached_mtime = None
+            cfg._cached_data = None
+
+            initial_cfg = copy.deepcopy(cfg.DEFAULT_CONFIG)
+            initial_cfg["tunnel"]["expose"] = "private"
+            orig_save(initial_cfg, tmp_cfg_path)
+            watchdog.sync_runtime_from_config(base_dir=tmp_root)
+
+            mtime0 = watchdog._config_mtime()
+            cur = {"expose": "private", "https_port": 443, "target": 8767, "force_overwrite": False}
+            m_same, u_same, ch_same = watchdog.reload_tunnel_config_if_changed(mtime0, cur)
+            check("WATCHDOG: unchanged config.json mtime does not reload", (not ch_same) and u_same == cur and m_same == mtime0)
+
+            updated_cfg = copy.deepcopy(initial_cfg)
+            updated_cfg["tunnel"]["expose"] = "public"
+            orig_save(updated_cfg, tmp_cfg_path)
+            # Ensure mtime advances even on coarse-granularity filesystems
+            os.utime(tmp_cfg_path, (mtime0 + 2.0, mtime0 + 2.0))
+
+            m_new, u_new, ch_new = watchdog.reload_tunnel_config_if_changed(mtime0, cur)
+            rt_data = json.loads((tmp_root / "logs" / "runtime.json").read_text(encoding="utf-8"))
+            check(
+                "WATCHDOG: reload_tunnel_config_if_changed detects expose private->public and syncs runtime.json",
+                ch_new and u_new["expose"] == "public" and rt_data.get("expose") == "public",
+                f"changed={ch_new}, new={u_new.get('expose')}, rt={rt_data.get('expose')}",
+            )
+
+            _, _, ch_after = watchdog.reload_tunnel_config_if_changed(m_new, u_new)
+            check("WATCHDOG: subsequent poll with same mtime returns changed=False", not ch_after)
+
+            # Verify admin api_config_put syncs runtime.json without requiring restart for tunnel.expose
+            from starlette.testclient import TestClient
+
+            with (
+                patch.object(cfg, "load", lambda path=tmp_cfg_path, *, force=False: orig_load(tmp_cfg_path, force=force)),
+                patch.object(cfg, "save", lambda data, path=tmp_cfg_path: orig_save(data, tmp_cfg_path)),
+                patch.object(admin, "_require_auth", return_value=None),
+                patch.object(admin, "_audit"),
+            ):
+                client = TestClient(admin.build_app())
+                resp = client.put("/api/config", json={"tunnel": {"expose": "private"}})
+                body = resp.json()
+                rt_after_put = json.loads((tmp_root / "logs" / "runtime.json").read_text(encoding="utf-8"))
+                check(
+                    "ADMIN: PUT /api/config tunnel.expose=private syncs runtime.json with restart_required=False",
+                    resp.status_code == 200 and body.get("ok") is True and body.get("restart_required") is False and rt_after_put.get("expose") == "private",
+                    f"status={resp.status_code}, restart_required={body.get('restart_required')}, rt_expose={rt_after_put.get('expose')}",
+                )
+        finally:
+            cfg.CONFIG_FILE = orig_cfg_file
+            cfg._cached_mtime = orig_mtime
+            cfg._cached_data = orig_data
 
     print()
     passed = sum(_RESULTS)

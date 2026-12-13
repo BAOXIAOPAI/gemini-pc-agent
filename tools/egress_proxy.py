@@ -29,8 +29,9 @@ import re
 import socket
 import socketserver
 import threading
+import time
 import urllib.parse
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 # Private-address policy mirrored from tools.browser.evaluate_url so the proxy
 # blocks exactly the same address set as the shared URL policy.
@@ -84,6 +85,13 @@ _MAX_HEADER_BYTES = 64 * 1024
 _READ_TIMEOUT = 15
 _RELAY_TIMEOUT = 30
 _MAX_CONNECTIONS = 64
+_HTTP_IDLE_TIMEOUT = 30.0
+_CONNECT_IDLE_TIMEOUT = 120.0
+_WEBSOCKET_IDLE_TIMEOUT = 300.0
+_POLL_INTERVAL = 0.5
+_OVERLOAD_WRITE_TIMEOUT = 0.5
+_OVERLOAD_DRAIN_DEADLINE = 0.04
+_OVERLOAD_DRAIN_MAX_BYTES = 65536
 
 
 def _is_private_ip_obj(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -192,26 +200,82 @@ def _read_block(conn: socket.socket, timeout: float, max_size: int) -> bytes:
     return data
 
 
-def _copy(src: socket.socket, dst: socket.socket, stop: threading.Event) -> None:
-    """Copy bytes from `src` to `dst` until `src` reaches EOF or `stop` is set.
+def _parse_framing_headers(header_lines: list[str]) -> tuple[int, int | None, str | None]:
+    """Validate Content-Length / Transfer-Encoding strictly (fail-closed).
 
-    Never abortively shuts down `dst`: the other direction may still be
-    delivering data (e.g. the client is waiting for the response body while it
-    has finished sending its request). Coordination is left to the caller.
+    Returns `(content_length, error_status, error_detail)`.
     """
-    src.settimeout(_RELAY_TIMEOUT)
-    dst.settimeout(_RELAY_TIMEOUT)
+    te_vals: list[str] = []
+    cl_vals: list[str] = []
+    for line in header_lines:
+        if ":" not in line:
+            continue
+        name, val = line.split(":", 1)
+        lname = name.strip().lower()
+        if lname == "transfer-encoding":
+            te_vals.append(val.strip())
+        elif lname == "content-length":
+            cl_vals.append(val.strip())
+
+    if te_vals and cl_vals:
+        return 0, 400, "ambiguous framing: Content-Length with Transfer-Encoding"
+    if te_vals:
+        return 0, 501, "Transfer-Encoding not supported"
+    if len(cl_vals) > 1:
+        return 0, 400, "duplicate Content-Length"
+    if len(cl_vals) == 1:
+        raw_cl = cl_vals[0]
+        if not raw_cl or not raw_cl.isascii() or not raw_cl.isdigit():
+            return 0, 400, "invalid Content-Length"
+        return int(raw_cl), None, None
+    return 0, None, None
+
+
+class _ActivityTracker:
+    """Thread-safe monotonic activity clock shared across both relay directions."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._last = time.monotonic()
+
+    def touch(self) -> None:
+        now = time.monotonic()
+        with self._lock:
+            self._last = now
+
+    def idle_seconds(self) -> float:
+        with self._lock:
+            return time.monotonic() - self._last
+
+
+def _copy(
+    src: socket.socket,
+    dst: socket.socket,
+    stop: threading.Event,
+    activity: Optional[_ActivityTracker] = None,
+    idle_timeout: float = _CONNECT_IDLE_TIMEOUT,
+) -> None:
+    """Copy bytes from `src` to `dst` until EOF, `stop`, or monotonic idle deadline."""
+    tracker = activity or _ActivityTracker()
     try:
         while not stop.is_set():
+            remaining = idle_timeout - tracker.idle_seconds()
+            if remaining <= 0:
+                break
             try:
+                src.settimeout(min(_POLL_INTERVAL, max(0.05, remaining)))
                 chunk = src.recv(65536)
             except socket.timeout:
+                if tracker.idle_seconds() >= idle_timeout:
+                    break
                 continue
             except OSError:
                 break
             if not chunk:
                 break
+            tracker.touch()
             try:
+                dst.settimeout(max(_POLL_INTERVAL, min(_RELAY_TIMEOUT, idle_timeout)))
                 dst.sendall(chunk)
             except OSError:
                 break
@@ -231,8 +295,13 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
         if not raw:
             return
         try:
-            header_section = raw.split(b"\r\n\r\n", 1)[0].decode("utf-8", "replace")
-            first_line = header_section.split("\r\n", 1)[0]
+            if b"\r\n\r\n" not in raw:
+                self._reject(conn, 400, "incomplete request headers")
+                return
+            head_bytes, body_remainder = raw.split(b"\r\n\r\n", 1)
+            header_section = head_bytes.decode("utf-8", "replace")
+            header_lines = header_section.split("\r\n")
+            first_line = header_lines[0]
             parts = first_line.split(None, 2)
             if len(parts) < 2:
                 self._reject(conn, 400, "malformed request line")
@@ -269,44 +338,57 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                 self._reject(conn, 403, err)
                 return
 
-            dest = socket.create_connection((pinned_ip, port), timeout=_READ_TIMEOUT)
-            dest.settimeout(_READ_TIMEOUT)
+            content_length, frame_err_status, frame_err_detail = _parse_framing_headers(header_lines[1:])
+            if frame_err_status is not None:
+                self._reject(conn, frame_err_status, frame_err_detail or "invalid framing")
+                return
+
+            body = b""
+            if content_length > 0:
+                body = body_remainder[:content_length]
+                if len(body) < content_length:
+                    conn.settimeout(_READ_TIMEOUT)
+                    while len(body) < content_length:
+                        chunk = conn.recv(min(65536, content_length - len(body)))
+                        if not chunk:
+                            return
+                        body += chunk
+
             req_lines = [f"{method} {path} HTTP/1.1"]
             host_set = False
-            for line in header_section.split("\r\n")[1:]:
-                if line.lower().startswith("host:"):
+            is_ws_upgrade = False
+            for line in header_lines[1:]:
+                low_line = line.lower()
+                if low_line.startswith("host:"):
                     req_lines.append(f"Host: {host}" + (f":{port}" if port not in (80, 443) else ""))
                     host_set = True
                 else:
+                    if low_line.startswith("upgrade:") and "websocket" in low_line:
+                        is_ws_upgrade = True
                     req_lines.append(line)
             if not host_set:
                 req_lines.insert(1, f"Host: {host}" + (f":{port}" if port not in (80, 443) else ""))
-            req_lines.append("Connection: close")
+            if not is_ws_upgrade:
+                req_lines.append("Connection: close")
             request_head = ("\r\n".join(req_lines) + "\r\n\r\n").encode("utf-8", "replace")
-            # Read any request body (Content-Length) so the upstream receives a
-            # complete request before we stream the response back one-way.
-            body = b""
-            for line in header_section.split("\r\n")[1:]:
-                if line.lower().startswith("content-length:"):
-                    try:
-                        length = int(line.split(":", 1)[1].strip())
-                    except ValueError:
-                        length = 0
-                    if length > 0:
-                        conn.settimeout(_READ_TIMEOUT)
-                        while len(body) < length:
-                            chunk = conn.recv(min(65536, length - len(body)))
-                            if not chunk:
-                                break
-                            body += chunk
-                    break
+
+            dest = socket.create_connection((pinned_ip, port), timeout=_READ_TIMEOUT)
+            dest.settimeout(_READ_TIMEOUT)
             try:
                 dest.sendall(request_head + body)
             except OSError:
                 dest.close()
                 self._reject(conn, 502, "upstream connect failed")
                 return
-            self._pump_one_way(dest, conn)
+            http_idle = getattr(self.server, "http_idle_timeout", _HTTP_IDLE_TIMEOUT)
+            ws_idle = getattr(self.server, "websocket_idle_timeout", _WEBSOCKET_IDLE_TIMEOUT)
+            self._pump_one_way(
+                dest,
+                conn,
+                idle_timeout=http_idle,
+                is_ws_upgrade=is_ws_upgrade,
+                ws_idle_timeout=ws_idle,
+            )
         except (OSError, ValueError) as exc:
             self._reject(conn, 502, f"proxy error: {exc}")
         finally:
@@ -336,7 +418,14 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
         except OSError:
             dest.close()
             return
-        self._relay(conn, dest)
+        connect_idle = getattr(self.server, "connect_idle_timeout", _CONNECT_IDLE_TIMEOUT)
+        try:
+            self._relay(conn, dest, idle_timeout=connect_idle)
+        finally:
+            try:
+                dest.close()
+            except OSError:
+                pass
 
     # -- responses ---------------------------------------------------------
     def _reject(self, conn: socket.socket, status: int, detail: str) -> None:
@@ -353,15 +442,25 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
         except OSError:
             pass
 
-    def _relay(self, client: socket.socket, dest: socket.socket) -> None:
-        """Bidirectional relay (used for CONNECT tunnels)."""
+    def _relay(
+        self,
+        client: socket.socket,
+        dest: socket.socket,
+        *,
+        idle_timeout: float = _CONNECT_IDLE_TIMEOUT,
+    ) -> None:
+        """Bidirectional relay (used for CONNECT tunnels and upgraded WebSockets)."""
         stop = threading.Event()
-        t1 = threading.Thread(target=_copy, args=(client, dest, stop), daemon=True)
-        t2 = threading.Thread(target=_copy, args=(dest, client, stop), daemon=True)
+        activity = _ActivityTracker()
+        t1 = threading.Thread(target=_copy, args=(client, dest, stop, activity, idle_timeout), daemon=True)
+        t2 = threading.Thread(target=_copy, args=(dest, client, stop, activity, idle_timeout), daemon=True)
         t1.start()
         t2.start()
-        t1.join()
-        t2.join()
+        while not stop.is_set():
+            if activity.idle_seconds() >= idle_timeout:
+                stop.set()
+                break
+            stop.wait(timeout=min(_POLL_INTERVAL, max(0.05, idle_timeout - activity.idle_seconds())))
         try:
             client.shutdown(socket.SHUT_RDWR)
         except OSError:
@@ -370,32 +469,165 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
             dest.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
+        t1.join(timeout=1.5)
+        t2.join(timeout=1.5)
 
-    def _pump_one_way(self, src: socket.socket, dst: socket.socket) -> None:
-        """Pump bytes from `src` to `dst` until `src` reaches EOF (HTTP response)."""
-        src.settimeout(_RELAY_TIMEOUT)
-        dst.settimeout(_RELAY_TIMEOUT)
+    def _pump_one_way(
+        self,
+        src: socket.socket,
+        dst: socket.socket,
+        *,
+        idle_timeout: float = _HTTP_IDLE_TIMEOUT,
+        is_ws_upgrade: bool = False,
+        ws_idle_timeout: float = _WEBSOCKET_IDLE_TIMEOUT,
+    ) -> None:
+        """Pump bytes from `src` to `dst` until EOF or monotonic idle deadline."""
+        tracker = _ActivityTracker()
+        head_buf = b""
+        checked_upgrade = not is_ws_upgrade
         try:
             while True:
+                remaining = idle_timeout - tracker.idle_seconds()
+                if remaining <= 0:
+                    break
                 try:
+                    src.settimeout(min(_POLL_INTERVAL, max(0.05, remaining)))
                     chunk = src.recv(65536)
                 except socket.timeout:
+                    if tracker.idle_seconds() >= idle_timeout:
+                        break
                     continue
                 except OSError:
                     break
                 if not chunk:
                     break
+                tracker.touch()
                 try:
+                    dst.settimeout(max(_POLL_INTERVAL, min(_RELAY_TIMEOUT, idle_timeout)))
                     dst.sendall(chunk)
                 except OSError:
                     break
-        except OSError:
-            pass
+                if not checked_upgrade:
+                    head_buf += chunk
+                    if b"\r\n\r\n" in head_buf:
+                        checked_upgrade = True
+                        status_line = head_buf.split(b"\r\n", 1)[0]
+                        if b" 101 " in status_line:
+                            self._relay(dst, src, idle_timeout=ws_idle_timeout)
+                            return
+                    elif len(head_buf) > _MAX_HEADER_BYTES:
+                        checked_upgrade = True
+        finally:
+            try:
+                src.close()
+            except OSError:
+                pass
 
 
 class ThreadingTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    """ThreadingTCPServer with pre-thread admission control and overload 503."""
+
     allow_reuse_address = True
     daemon_threads = True
+
+    def __init__(
+        self,
+        server_address,
+        RequestHandlerClass,
+        *,
+        max_connections: int = _MAX_CONNECTIONS,
+        http_idle_timeout: float = _HTTP_IDLE_TIMEOUT,
+        connect_idle_timeout: float = _CONNECT_IDLE_TIMEOUT,
+        websocket_idle_timeout: float = _WEBSOCKET_IDLE_TIMEOUT,
+    ) -> None:
+        self.max_connections = max(1, int(max_connections))
+        # TCPServer's default listen backlog is only 5; larger bursts can fail
+        # during connect() before admission control gets a chance to return 503.
+        # Queue pending sockets separately from the bounded active connections.
+        self.request_queue_size = max(16, self.max_connections * 2)
+        self.http_idle_timeout = float(http_idle_timeout)
+        self.connect_idle_timeout = float(connect_idle_timeout)
+        self.websocket_idle_timeout = float(websocket_idle_timeout)
+        self._sem = threading.BoundedSemaphore(self.max_connections)
+        self._metrics_lock = threading.Lock()
+        self._active = 0
+        self._accepted = 0
+        self._rejected = 0
+        self._peak_active = 0
+        super().__init__(server_address, RequestHandlerClass)
+
+    def metrics(self) -> Dict[str, int]:
+        with self._metrics_lock:
+            return {
+                "active": self._active,
+                "accepted": self._accepted,
+                "rejected": self._rejected,
+                "peak_active": self._peak_active,
+            }
+
+    def _send_overload_503(self, request: socket.socket) -> None:
+        resp = (
+            b"HTTP/1.1 503 Service Unavailable\r\n"
+            b"Content-Length: 0\r\n"
+            b"Connection: close\r\n"
+            b"\r\n"
+        )
+        try:
+            request.settimeout(_OVERLOAD_WRITE_TIMEOUT)
+            request.sendall(resp)
+            # Half-close write side first so the client receives the full 503 + FIN,
+            # then drain unread request bytes within a strict total monotonic deadline
+            # & byte cap so slow-drip clients cannot hold the accept loop while normal
+            # loopback clients complete FIN cleanly without Windows Winsock RST.
+            request.shutdown(socket.SHUT_WR)
+            deadline = time.monotonic() + _OVERLOAD_DRAIN_DEADLINE
+            drained = 0
+            while drained < _OVERLOAD_DRAIN_MAX_BYTES:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                request.settimeout(remaining)
+                chunk = request.recv(65536)
+                if not chunk:
+                    break
+                drained += len(chunk)
+        except OSError:
+            pass
+
+    def process_request(self, request, client_address) -> None:
+        if not self._sem.acquire(blocking=False):
+            with self._metrics_lock:
+                self._rejected += 1
+            self._send_overload_503(request)
+            self.shutdown_request(request)
+            return
+
+        with self._metrics_lock:
+            self._active += 1
+            self._accepted += 1
+            if self._active > self._peak_active:
+                self._peak_active = self._active
+
+        try:
+            t = threading.Thread(
+                target=self.process_request_thread,
+                args=(request, client_address),
+                daemon=self.daemon_threads,
+            )
+            t.start()
+        except Exception:
+            with self._metrics_lock:
+                self._active -= 1
+            self._sem.release()
+            self.shutdown_request(request)
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._metrics_lock:
+                self._active -= 1
+            self._sem.release()
 
 
 class EgressProxy:
@@ -405,9 +637,22 @@ class EgressProxy:
     listens on 127.0.0.1 only and never exposes a public port.
     """
 
-    def __init__(self, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT):
+    def __init__(
+        self,
+        host: str = DEFAULT_HOST,
+        port: int = DEFAULT_PORT,
+        *,
+        max_connections: int = _MAX_CONNECTIONS,
+        http_idle_timeout: float = _HTTP_IDLE_TIMEOUT,
+        connect_idle_timeout: float = _CONNECT_IDLE_TIMEOUT,
+        websocket_idle_timeout: float = _WEBSOCKET_IDLE_TIMEOUT,
+    ):
         self._host = host
         self._port = port
+        self._max_connections = max_connections
+        self._http_idle_timeout = http_idle_timeout
+        self._connect_idle_timeout = connect_idle_timeout
+        self._websocket_idle_timeout = websocket_idle_timeout
         self._server: Optional[ThreadingTCPServer] = None
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
@@ -418,11 +663,23 @@ class EgressProxy:
             return None
         return self._server.server_address[1]
 
+    def metrics(self) -> Dict[str, int]:
+        if self._server is None:
+            return {"active": 0, "accepted": 0, "rejected": 0, "peak_active": 0}
+        return self._server.metrics()
+
     def start(self) -> int:
         with self._lock:
             if self._server is not None:
                 return self.port or 0
-            self._server = ThreadingTCPServer((self._host, self._port), _ProxyHandler)
+            self._server = ThreadingTCPServer(
+                (self._host, self._port),
+                _ProxyHandler,
+                max_connections=self._max_connections,
+                http_idle_timeout=self._http_idle_timeout,
+                connect_idle_timeout=self._connect_idle_timeout,
+                websocket_idle_timeout=self._websocket_idle_timeout,
+            )
             self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
             self._thread.start()
             return self.port or 0

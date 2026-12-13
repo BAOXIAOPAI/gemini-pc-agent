@@ -6,6 +6,7 @@
 #     powershell -ExecutionPolicy Bypass -File start.ps1 -Stop
 #     powershell -ExecutionPolicy Bypass -File start.ps1 -Status
 #     powershell -ExecutionPolicy Bypass -File start.ps1 -Doctor [-Json]
+#     powershell -ExecutionPolicy Bypass -File start.ps1 -Bundle [-Output path]
 #     powershell -ExecutionPolicy Bypass -File start.ps1 -Mode tailscale
 #     powershell -ExecutionPolicy Bypass -File start.ps1 -Mode cloudflare
 #     powershell -ExecutionPolicy Bypass -File start.ps1 -Port 8790
@@ -24,6 +25,8 @@ param(
     [switch]$Status,
     [switch]$Doctor,
     [switch]$Json,
+    [switch]$Bundle,
+    [string]$Output = "",
     [ValidateSet("tailscale", "cloudflare", "none")]
     [string]$Mode = "tailscale",
     [int]$Port = 8767,
@@ -51,6 +54,17 @@ if ($Doctor) {
     exit $LASTEXITCODE
 }
 
+if ($Bundle) {
+    if (-not $PythonExe -or -not (Test-Path $PythonExe)) {
+        Write-Error "Python interpreter not found (.venv\Scripts\python.exe or system python)."
+        exit 1
+    }
+    $docArgs = @((Join-Path $Root "doctor.py"), "--base-dir", $Root, "--bundle")
+    if ($Output) { $docArgs += @("--output", $Output) }
+    & $PythonExe @docArgs
+    exit $LASTEXITCODE
+}
+
 $Logs = Join-Path $Root "logs"
 New-Item -ItemType Directory -Force -Path $Logs | Out-Null
 
@@ -66,6 +80,7 @@ $AdminEnabled = $true
 $AdminPort = 8768
 $Expose = "public"
 $ForceOverwrite = $false
+$AuthMode = "oauth"
 if (Test-Path $ConfigFile) {
     try {
         $cfgJson = Get-Content $ConfigFile -Raw | ConvertFrom-Json
@@ -83,6 +98,11 @@ if (Test-Path $ConfigFile) {
         }
         if ($null -ne $cfgJson.tunnel.force_overwrite) {
             $ForceOverwrite = [bool]$cfgJson.tunnel.force_overwrite
+        }
+        if ($cfgJson.auth.mode -in @("oauth", "token")) {
+            $AuthMode = [string]$cfgJson.auth.mode
+        } elseif ($null -ne $cfgJson.auth -and $cfgJson.auth.token_file) {
+            $AuthMode = "token"
         }
         if ($null -ne $cfgJson.admin.enabled) {
             $AdminEnabled = [bool]$cfgJson.admin.enabled
@@ -322,7 +342,9 @@ if ($Status) {
         Write-Output "PublicURL: (none)"
     }
 
-    if (Test-Path $TokenFile) {
+    if ($AuthMode -eq "oauth") {
+        Write-Output "Auth: OAuth 2.1 (PKCE + login required)"
+    } elseif (Test-Path $TokenFile) {
         Write-Output "Auth: token required (secret-token.txt present)"
     } else {
         Write-Output "Auth: NONE (open endpoint)"
@@ -532,7 +554,10 @@ if ($Mode -eq "cloudflare") {
 # --- write the URL -----------------------------------------------------------
 $mcpUrl = $null
 if ($publicUrl) {
-    if ($env:GEMINI_AGENT_TOKEN) {
+    if ($AuthMode -eq "oauth") {
+        # OAuth 2.1 mode: non-secret canonical /mcp URL (never embed static tokens in URL)
+        $mcpUrl = "$publicUrl/mcp"
+    } elseif ($env:GEMINI_AGENT_TOKEN) {
         # token as path prefix: works even when the client drops headers/query
         $mcpUrl = "$publicUrl/$($env:GEMINI_AGENT_TOKEN)/mcp"
     } else {
@@ -564,7 +589,7 @@ if ($Mode -eq "cloudflare") { Write-Output "Tunnel: running  PID=$tunnelPid" }
 Write-Output "PublicURL: $publicUrl"
 Write-Output "MCP_Endpoint: $mcpUrl"
 Write-Output "Health: $publicUrl/health"
-Write-Output "Auth: $(if ($env:GEMINI_AGENT_TOKEN) { 'token required' } else { 'NONE (open endpoint)' })"
+Write-Output "Auth: $(if ($AuthMode -eq 'oauth') { 'OAuth 2.1 (PKCE + login)' } elseif ($env:GEMINI_AGENT_TOKEN) { 'token required' } else { 'NONE (open endpoint)' })"
 Write-Output "Clipboard: MCP URL copied"
 Write-Output "StateFile: $StateFile"
 Write-Output "============="

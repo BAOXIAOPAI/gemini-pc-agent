@@ -4,7 +4,19 @@
 
 # Gemini Web → PC Agent (Windows, Linux & macOS)
 
-> **中文用户**：macOS 完整安装、后台配置与接入指南请见 [docs/MACOS_GUIDE.md](docs/MACOS_GUIDE.md)。
+> **本仓库说明（Fork 增强版 · 已同步上游 `v1.7.0`）**
+> 本仓库基于 [AmajinXLab/gemini-pc-agent](https://github.com/AmajinXLab/gemini-pc-agent) 二次开发（原版仅支持 Windows 与 Linux，且中文后台未完整汉化）。在保持上游 Windows / Linux 行为零回归的前提下，本分支额外完成了以下工作：
+>
+> - **完整 macOS 原生适配（Apple Silicon / Intel）**：默认 `zsh`、Mach/`sysctl`/`vm_stat` 系统监控、过滤 APFS 内部系统卷、`screencapture` 截屏、Quartz 多屏、`osascript` 窗口/音量/防注入通知、`caffeinate` 防休眠、`pmset` 电量、`CGSession` 锁屏、`launchd` 登录自启、macOS 敏感路径与 `diskutil` 危险命令黑名单、Bash 3.2 脚本兼容与 `Tailscale.app` CLI 自动识别。
+> - **安全与稳定性修复**：修复 POSIX 环境下 `watchdog.py` 过滤子进程环境变量导致 MCP 认证令牌丢失的安全漏洞，以及 macOS 代理突发连接排队与前端 Toast 提示问题。
+> - **管理后台完整简体中文汉化**：补齐 533 个中英对齐词条（覆盖全部 7 个主导航、子标签页、安全预设、访问范围、表单占位符与弹窗），保留 KPI 卡片简洁英文状态标签（`Online` / `Active` / `Healthy` / `Off`）并优化 macOS 界面展示。
+> - **macOS 自动化测试、CI 与中文文档**：新增 72 项 macOS 专属测试 + 前端 i18n 校验 + `macos-latest` CI；完整中文安装与上手手册请见 **[docs/MACOS_GUIDE.md](docs/MACOS_GUIDE.md)**。
+
+<p align="center">
+  <img src="docs/gemini-pc-agent-macos-zh.png" alt="Gemini PC Agent macOS 简体中文管理后台实机截图" width="100%" />
+</p>
+
+---
 
 An **MCP (Model Context Protocol) server + offline-first Local Admin Dashboard** that lets **Gemini Web** (`gemini.google.com`) safely control your Windows PC, Linux machine, or Mac: run shell commands, edit files, inspect UI, automate browsers, manage Git repositories, and bridge external MCP servers — all protected by granular security guardrails.
 
